@@ -11,7 +11,7 @@ public static class BrowserContentSecurityPolicy
     public static string ForOAuthConsent(string? redirectUri, IEnumerable<string> allowedRedirectUris)
     {
         if (string.IsNullOrEmpty(redirectUri) ||
-            !allowedRedirectUris.Contains(redirectUri, StringComparer.Ordinal) ||
+            OAuthRedirectPolicy.Approve(redirectUri, allowedRedirectUris) is null ||
             !Uri.TryCreate(redirectUri, UriKind.Absolute, out var callback) ||
             callback.UserInfo.Length != 0 || callback.Fragment.Length != 0 ||
             callback.HostNameType is UriHostNameType.Unknown or UriHostNameType.Basic ||

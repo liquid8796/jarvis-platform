@@ -43,6 +43,11 @@ public sealed class OAuthConsentPolicyTests
             BrowserContentSecurityPolicy.ForOAuthConsent(callback, [callback]));
     }
 
+    [Fact]
+    public void Native_client_consent_allows_only_the_loopback_port_in_use() =>
+        Assert.Equal(BrowserContentSecurityPolicy.Default + " http://127.0.0.1:33418",
+            BrowserContentSecurityPolicy.ForOAuthConsent("http://127.0.0.1:33418/", ["http://127.0.0.1/"]));
+
     [Theory]
     [InlineData("/")]
     [InlineData("/health")]

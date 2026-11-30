@@ -35,17 +35,68 @@ With the callback approved, select DCR, create/connect the plugin, sign in to Ja
 For manual/user-defined setup, register the same approved callback at `/connect/register` with
 `token_endpoint_auth_method: "none"`, then use the returned `client_id` and leave the secret empty.
 
+## Native clients: GitHub Copilot and Claude Code - 1.0.114
+
+GitHub Copilot and Claude Code are native clients. Each one starts a listener on the user's own computer
+and receives the OAuth callback there, on a port it picks at sign-in.
+
+| Client | Callback it registers | Entry for `Jarvis:OAuthRedirectUris` |
+| - | - | - |
+| GitHub Copilot (app and CLI) | `http://127.0.0.1:{port}/` | `http://127.0.0.1/` |
+| Claude Code | `http://localhost:{port}/callback` | `http://localhost/callback` |
+
+A loopback entry without a port approves that callback on any port, as RFC 8252 section 7.3 requires for
+native apps. Scheme, host, path and query must still match exactly, and only `http://127.0.0.1` and
+`http://localhost` qualify. An entry that names a port, such as `http://127.0.0.1:33418/`, stays exact.
+HTTPS callbacks are unchanged: they match exactly, including the port.
+
+Every client that registers through one loopback entry shares one public client record, whatever port it
+uses, so ports cannot be used to create unlimited records. The consent page names such a client by its
+loopback host, for example `MCP client — 127.0.0.1`. The callback only reaches a program on the user's
+own computer and the server cannot tell which one, so approve the consent only for a sign-in you started.
+
+Add the entries to the external server configuration and restart only jarvis-mcp-server:
+
+```json
+"OAuthRedirectUris": [
+  "https://chatgpt.com/connector_platform_oauth_redirect",
+  "http://127.0.0.1/",
+  "http://localhost/callback"
+]
+```
+
+Then add the server in the client and sign in from it:
+
+```powershell
+copilot mcp add --transport http jarvis https://<origin>/mcp   # GitHub Copilot
+claude mcp add --transport http jarvis https://<origin>/mcp    # Claude Code
+```
+
+In the GitHub Copilot app, choose Sign in on the server under Customize > Installed. In Claude Code, run
+`/mcp` or `claude mcp login jarvis`. Sign in to Jarvis in the browser and consent to one owned device.
+
+1.0.114 also corrects protected-resource discovery. `authorization_servers` now holds the issuer exactly
+as the authorization server metadata publishes it, `https://<origin>/` with its trailing slash. It used to
+hold the origin without the slash, and GitHub Copilot refused to sign in with "authorization server
+advertised an issuer that does not match the URL its metadata was discovered from (RFC 8414 §3.3)".
+The MCP TypeScript SDK 2.x, which current Claude Code versions use, rejected it the same way.
+
+Protected-resource metadata also lists `offline_access` beside `mcp:tools`. A client that requests exactly
+the advertised resource scopes, as the MCP TypeScript SDK 1.x does, then receives a refresh token instead
+of having to sign in again each time the 10-minute access token expires.
+
 ## Discovery and authorization
 
 `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` identify `/mcp`
-and the configured authorization server. Anonymous POST /mcp returns 401 with a resource_metadata challenge.
+and the configured authorization server, named by its exact issuer. Anonymous POST /mcp returns 401 with a resource_metadata challenge.
 Both `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` include
 registration_endpoint, authorization_endpoint, token_endpoint, PKCE S256 and token auth method none.
 The OpenIddict 7.7 `HandleConfigurationRequestContext` handler adds the missing public-client metadata.
 URLs are derived from the configured issuer, not request Host values. No CIMD support is claimed.
 Discovery does not advertise openid: this flow returns MCP access/refresh grants, not an OIDC identity token.
 
-DCR allows only exact configured redirect URIs and code/refresh grants. Registered IDs remain stable for
+DCR allows only exact configured redirect URIs and code/refresh grants. The one exception is the port of
+a native client's loopback callback, described above. Registered IDs remain stable for
 an exact callback set; changing a display name cannot create unlimited client IDs.
 Consent requires the web cookie, CSRF validation and an owned enabled device. PKCE S256, mcp:tools and
 the exact resource `https://<origin>/mcp` remain mandatory. Tokens are bound to the device/security stamp.

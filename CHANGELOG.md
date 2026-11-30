@@ -1,3 +1,10 @@
+## 1.0.114 - 2026-11-30
+
+- Let GitHub Copilot and Claude Code sign in. Protected-resource metadata now lists the issuer exactly as the authorization server publishes it, `https://<origin>/`. The missing trailing slash made GitHub Copilot and the MCP TypeScript SDK 2.x refuse the server under RFC 8414 section 3.3.
+- Advertise `offline_access` beside `mcp:tools` in protected-resource metadata, so a client that requests exactly the advertised scopes still receives a refresh token.
+- Accept a native client's loopback callback on the port it picks at sign-in (RFC 8252 section 7.3). A `Jarvis:OAuthRedirectUris` entry on `http://127.0.0.1` or `http://localhost` without a port approves that callback on any port, in production as well as development. Host, path and query stay exact, an entry that names a port stays exact, and HTTPS callbacks are unchanged. Clients that register through one entry share one public client record.
+- Production needs `http://127.0.0.1/` (GitHub Copilot) and `http://localhost/callback` (Claude Code) added to the external callback allowlist; until then the server still rejects both clients. See `docs/OAUTH-MCP.md`.
+
 ## 1.0.113 - 2026-11-20
 
 - Preserve a selected Chrome/Edge extension's ImageGen status-check timeout as a distinct error and retry observation of the same request up to twice. Never automatically repeat a prompt or download, and keep unresolved jobs blocked when confirmation is unavailable.

@@ -1,1 +1,1 @@
-fix(session): synchronize permanent deletion with server
+fix(oauth): accept GitHub Copilot and Claude Code sign-in

@@ -1,3 +1,4 @@
+using Jarvis.McpServer.Security;
 namespace Jarvis.McpServer.Infrastructure;
 public sealed class JarvisOptions
 {
@@ -23,9 +24,10 @@ public sealed class JarvisOptions
         foreach (var redirect in OAuthRedirectUris)
         {
             var uri = new Uri(redirect, UriKind.Absolute);
-            if (uri.Fragment.Length != 0 || uri.UserInfo.Length != 0 ||
-                (uri.Scheme != "https" && !(development && uri.IsLoopback && uri.Scheme == "http")))
-                throw new InvalidOperationException("OAuth callbacks must be exact HTTPS URIs (or development loopback).");
+            // A native client can only receive its callback on its own loopback interface (RFC 8252).
+            var loopback = uri.Scheme == "http" && (OAuthRedirectPolicy.IsLoopback(redirect) || (development && uri.IsLoopback));
+            if (uri.Fragment.Length != 0 || uri.UserInfo.Length != 0 || (uri.Scheme != "https" && !loopback))
+                throw new InvalidOperationException("OAuth callbacks must be exact HTTPS URIs, or http://127.0.0.1 or http://localhost callbacks of native clients.");
         }
     }
 }

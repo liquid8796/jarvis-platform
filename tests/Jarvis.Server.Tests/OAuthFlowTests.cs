@@ -127,7 +127,48 @@ public sealed partial class OAuthFlowTests
         Assert.False(string.IsNullOrEmpty((await refresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()));
     }
 
-    private static async Task<ConsentFlow> ConsentAsync(HttpClient admin, HttpClient client, string? existingDeviceId = null)
+    [Fact]
+    public async Task Native_client_signs_in_again_on_another_loopback_port()
+    {
+        using var app = new ServerFixture();
+        using var admin = await app.Admin();
+        using var client = app.Client();
+        // Claude Code registered while listening on one port and now listens on another (RFC 8252 section 7.3).
+        var flow = await ConsentAsync(admin, client, callback: "http://localhost:49153/callback",
+            registeredCallback: "http://localhost:49152/callback");
+        var response = await client.PostAsync("/connect/token", new FormUrlEncodedContent(ExchangeForm(flow, await ApproveAsync(admin, flow))));
+        response.EnsureSuccessStatusCode();
+        var token = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(string.IsNullOrEmpty(token.GetProperty("access_token").GetString()));
+        Assert.True(token.TryGetProperty("refresh_token", out _));
+    }
+
+    [Theory]
+    [InlineData("http://localhost:49152/other")]
+    [InlineData("http://127.0.0.1:49152/callback")]
+    [InlineData("https://localhost:49152/callback")]
+    public async Task Native_client_cannot_move_its_callback_off_the_approved_host_and_path(string redirect)
+    {
+        using var app = new ServerFixture();
+        using var admin = await app.Admin();
+        using var client = app.Client();
+        var registered = await client.PostAsJsonAsync("/connect/register", new
+        {
+            redirect_uris = new[] { "http://localhost:49152/callback" }, token_endpoint_auth_method = "none"
+        });
+        registered.EnsureSuccessStatusCode();
+        var clientId = (await registered.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("client_id").GetString();
+        using var response = await admin.GetAsync(QueryHelpers.AddQueryString("/connect/authorize", new Dictionary<string, string?>
+        {
+            ["client_id"] = clientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = "mcp:tools",
+            ["resource"] = Resource, ["code_challenge"] = new string('a', 43), ["code_challenge_method"] = "S256"
+        }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    private static async Task<ConsentFlow> ConsentAsync(HttpClient admin, HttpClient client, string? existingDeviceId = null,
+        string callback = Callback, string? registeredCallback = null)
     {
         if (existingDeviceId is null)
         {
@@ -139,7 +180,7 @@ public sealed partial class OAuthFlowTests
         var discovery = await client.GetFromJsonAsync<JsonElement>("/.well-known/oauth-authorization-server");
         var registrationPath = new Uri(discovery.GetProperty("registration_endpoint").GetString()!).PathAndQuery;
         var advertisedScopes = string.Join(" ", discovery.GetProperty("scopes_supported").EnumerateArray().Select(s => s.GetString()));
-        var registered = await client.PostAsJsonAsync(registrationPath, new { redirect_uris = new[] { Callback }, token_endpoint_auth_method = "none" });
+        var registered = await client.PostAsJsonAsync(registrationPath, new { redirect_uris = new[] { registeredCallback ?? callback }, token_endpoint_auth_method = "none" });
         registered.EnsureSuccessStatusCode();
         var registration = await registered.Content.ReadFromJsonAsync<JsonElement>();
         var clientId = registration.GetProperty("client_id").GetString()!;
@@ -147,7 +188,7 @@ public sealed partial class OAuthFlowTests
         var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var url = QueryHelpers.AddQueryString("/connect/authorize", new Dictionary<string, string?>
         {
-            ["client_id"] = clientId, ["redirect_uri"] = Callback, ["response_type"] = "code",
+            ["client_id"] = clientId, ["redirect_uri"] = callback, ["response_type"] = "code",
             ["scope"] = advertisedScopes, ["resource"] = Resource, ["state"] = "fixture-state&<quoted>\"",
             ["code_challenge"] = challenge, ["code_challenge_method"] = "S256",
             ["deviceId"] = "must-not-be-copied", ["decision"] = "must-not-be-copied"
@@ -155,16 +196,17 @@ public sealed partial class OAuthFlowTests
         using var consentResponse = await admin.GetAsync(url);
         consentResponse.EnsureSuccessStatusCode();
         var policy = Assert.Single(consentResponse.Headers.GetValues("Content-Security-Policy"));
-        Assert.Equal(Jarvis.McpServer.Security.BrowserContentSecurityPolicy.Default + " https://client.example", policy);
+        var callbackOrigin = new Uri(callback).GetLeftPart(UriPartial.Authority);
+        Assert.Equal(Jarvis.McpServer.Security.BrowserContentSecurityPolicy.Default + " " + callbackOrigin, policy);
         var html = await consentResponse.Content.ReadAsStringAsync();
         // Optional browser evidence: only synthetic fixture HTML, with hidden values redacted.
-        if (Environment.GetEnvironmentVariable("JARVIS_CONSENT_BROWSER_FIXTURE") is { Length: > 0 } fixturePath)
+        if (callback == Callback && Environment.GetEnvironmentVariable("JARVIS_CONSENT_BROWSER_FIXTURE") is { Length: > 0 } fixturePath)
         {
             var safeHtml = Regex.Replace(html, "(<input type=\"hidden\" name=\"[^\"]+\" value=\")[^\"]*(\">)", "$1fixture-value$2");
             File.WriteAllText(fixturePath, JsonSerializer.Serialize(new
             {
                 defaultPolicy = Jarvis.McpServer.Security.BrowserContentSecurityPolicy.Default,
-                consentPolicy = policy, callbackOrigin = "https://client.example", html = safeHtml
+                consentPolicy = policy, callbackOrigin, html = safeHtml
             }));
         }
         var action = Regex.Match(html, "<form method=\"post\" action=\"([^\"]+)\"");
@@ -179,7 +221,7 @@ public sealed partial class OAuthFlowTests
         admin.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         form["deviceId"] = existingDeviceId;
         form["decision"] = "allow";
-        return new(WebUtility.HtmlDecode(action.Groups[1].Value), form, clientId, verifier);
+        return new(WebUtility.HtmlDecode(action.Groups[1].Value), form, clientId, verifier, callback);
     }
 
     private static async Task<string> ApproveAsync(HttpClient admin, ConsentFlow flow)
@@ -187,7 +229,7 @@ public sealed partial class OAuthFlowTests
         var response = await admin.PostAsync(flow.Action, new FormUrlEncodedContent(flow.Form));
         Assert.True(response.StatusCode == HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync());
         var callback = response.Headers.Location!;
-        Assert.Equal("client.example", callback.Host);
+        Assert.Equal(flow.Callback, callback.GetLeftPart(UriPartial.Path));
         var query = QueryHelpers.ParseQuery(callback.Query);
         Assert.Equal(flow.Form["state"], query["state"].ToString());
         Assert.True(query.ContainsKey("code"), callback.ToString());
@@ -196,9 +238,9 @@ public sealed partial class OAuthFlowTests
 
     private static Dictionary<string, string> ExchangeForm(ConsentFlow flow, string code) => new()
     {
-        ["grant_type"] = "authorization_code", ["client_id"] = flow.ClientId, ["redirect_uri"] = Callback,
+        ["grant_type"] = "authorization_code", ["client_id"] = flow.ClientId, ["redirect_uri"] = flow.Callback,
         ["code"] = code, ["code_verifier"] = flow.Verifier, ["resource"] = Resource
     };
 
-    private sealed record ConsentFlow(string Action, Dictionary<string, string> Form, string ClientId, string Verifier);
+    private sealed record ConsentFlow(string Action, Dictionary<string, string> Form, string ClientId, string Verifier, string Callback);
 }

@@ -11,7 +11,8 @@ if ($ExpectedVersion -and $health.version -ne $ExpectedVersion) { throw 'Unexpec
 $checks = @()
 foreach ($route in @('/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp')) {
     $metadata = Invoke-RestMethod "$base$route" -TimeoutSec 20
-    if ($metadata.resource -cne "$base/mcp" -or $metadata.authorization_servers -cnotcontains $base) {
+    # authorization_servers must hold the issuer exactly as the authorization server publishes it (RFC 8414 section 3.3).
+    if ($metadata.resource -cne "$base/mcp" -or $metadata.authorization_servers -cnotcontains "$base/") {
         throw "Invalid protected-resource metadata: $route"
     }
     if ($metadata.scopes_supported -cnotcontains 'mcp:tools') { throw 'MCP scope missing.' }

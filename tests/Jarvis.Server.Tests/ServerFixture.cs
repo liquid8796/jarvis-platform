@@ -16,6 +16,8 @@ public sealed class ServerFixture : WebApplicationFactory<Program>
         Set("ASPNETCORE_ENVIRONMENT","Development"); Set("Jarvis__DataDirectory",Root);
         Set("Jarvis__PublicOrigin","https://jarvis.test"); Set("Bootstrap__AdminEmail",AdminEmail); Set("Bootstrap__AdminPassword",Password);
         Set("Jarvis__OAuthRedirectUris__0","https://client.example/callback"); Set("JARVIS_CONFIG_PATH",null);
+        // Native clients: GitHub Copilot listens on http://127.0.0.1:{port}/ and Claude Code on http://localhost:{port}/callback.
+        Set("Jarvis__OAuthRedirectUris__1","http://127.0.0.1/"); Set("Jarvis__OAuthRedirectUris__2","http://localhost/callback");
     }
     private void Set(string key,string? value){_old[key]=Environment.GetEnvironmentVariable(key);Environment.SetEnvironmentVariable(key,value);}
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");

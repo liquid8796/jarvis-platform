@@ -165,7 +165,11 @@ app.Use(async (http, next) =>
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 app.UseDefaultFiles(); app.UseStaticFiles();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", version = releaseVersion }));
-object Metadata() => new { resource = settings.Resource, authorization_servers = new[] { settings.PublicOrigin }, scopes_supported = new[] { CurrentAccess.Scope }, bearer_methods_supported = new[] { "header" } };
+// Name the issuer exactly as the authorization server metadata publishes it. Clients that enforce
+// RFC 8414 section 3.3 refuse an issuer that differs from this value even by its trailing slash.
+// Clients that request exactly these scopes get no refresh token unless offline_access is among them,
+// and would have to sign in again whenever the 10-minute access token expires.
+object Metadata() => new { resource = settings.Resource, authorization_servers = new[] { settings.Issuer.AbsoluteUri }, scopes_supported = new[] { CurrentAccess.Scope, OpenIddictConstants.Scopes.OfflineAccess }, bearer_methods_supported = new[] { "header" } };
 app.MapGet("/.well-known/oauth-protected-resource", Metadata);
 app.MapGet("/.well-known/oauth-protected-resource/mcp", Metadata);
 app.Map("/agent/connect", (HttpContext http, WsAgentRouter router) => router.AcceptAsync(http));

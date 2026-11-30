@@ -57,4 +57,18 @@ public sealed class AccessTests
         Assert.Equal(first.GetProperty("client_id").GetString(),second.GetProperty("client_id").GetString());
     }
     [Fact] public void Production_does_not_allow_plain_http() => Assert.Throws<InvalidOperationException>(() => new JarvisOptions{PublicOrigin="http://localhost:18765"}.Validate(false));
+    [Theory]
+    [InlineData("http://127.0.0.1/")]
+    [InlineData("http://localhost/callback")]
+    [InlineData("http://127.0.0.1:33418/")]
+    public void Production_accepts_loopback_callbacks_of_native_clients(string callback) =>
+        new JarvisOptions{PublicOrigin="https://jarvis.test",OAuthRedirectUris=[callback]}.Validate(false);
+    [Theory]
+    [InlineData("http://client.example/callback")]
+    [InlineData("http://127.0.0.1.attacker.example/")]
+    [InlineData("http://localhost@attacker.example/callback")]
+    [InlineData("http://127.0.0.1")]
+    [InlineData("http://[::1]/callback")]
+    public void Production_rejects_other_plain_http_callbacks(string callback) =>
+        Assert.Throws<InvalidOperationException>(() => new JarvisOptions{PublicOrigin="https://jarvis.test",OAuthRedirectUris=[callback]}.Validate(false));
 }

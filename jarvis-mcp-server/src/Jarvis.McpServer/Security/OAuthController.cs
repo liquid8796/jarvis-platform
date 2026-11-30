@@ -106,16 +106,19 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
     [HttpPost("/connect/register"), IgnoreAntiforgeryToken, EnableRateLimiting("registration")]
     public async Task<IActionResult> Register([FromBody] Registration registration, CancellationToken ct)
     {
-        var redirects = registration.Redirect_uris;
-        if (redirects is null || redirects.Length is < 1 or > 4 || redirects.Any(r => !options.OAuthRedirectUris.Contains(r, StringComparer.Ordinal)))
+        var redirects = registration.Redirect_uris ?? [];
+        var approved = redirects.Select(r => OAuthRedirectPolicy.Approve(r, options.OAuthRedirectUris)).ToArray();
+        if (redirects.Length is < 1 or > 4 || approved.Contains(null))
             return BadRequest(new { error = "invalid_redirect_uri", error_description = "Administrator must allowlist the exact OAuth callback first." });
         if (registration.Token_endpoint_auth_method is not (null or "none") ||
             registration.Grant_types?.Any(g => g is not ("authorization_code" or "refresh_token")) == true ||
             registration.Response_types?.Any(r => r != "code") == true)
             return BadRequest(new { error = "invalid_client_metadata" });
         // An exact callback set identifies a public client. A caller cannot create unlimited records by changing display names.
+        // A native client is identified by its approving entries, not by the port it happens to listen on.
+        var callbacks = approved.Select(entry => entry!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var fingerprint = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            string.Join("\n", redirects.Order(StringComparer.Ordinal))))).ToLowerInvariant();
+            string.Join("\n", callbacks)))).ToLowerInvariant();
         var clientId = "jarvis_" + fingerprint;
         var existing = await clients.FindByClientIdAsync(clientId, ct);
         if (existing is null)
@@ -123,9 +126,11 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
             var descriptor = new OpenIddictApplicationDescriptor
             {
                 ClientId = clientId, ClientType = ClientTypes.Public, ConsentType = ConsentTypes.Explicit,
+                // OpenIddict accepts any port on a native client's loopback callback registered without one.
+                ApplicationType = callbacks.Any(OAuthRedirectPolicy.IsAnyPortLoopback) ? ApplicationTypes.Native : null,
                 DisplayName = "MCP client — " + new Uri(redirects[0]).Host
             };
-            foreach (var uri in redirects) descriptor.RedirectUris.Add(new Uri(uri));
+            foreach (var uri in callbacks) descriptor.RedirectUris.Add(new Uri(uri));
             descriptor.Permissions.UnionWith([Permissions.Endpoints.Authorization, Permissions.Endpoints.Token,
                 Permissions.Endpoints.Revocation, Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
                 Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + CurrentAccess.Scope,
