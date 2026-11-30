@@ -1,3 +1,10 @@
+## 1.0.115 - 2026-12-01
+
+- Redesign the Jarvis Control web UI. It has a vivid violet–indigo–cyan theme, glass panels, color-coded metrics and tool categories, an onboarding checklist that ticks itself off from real data, relative times, and friendlier empty states, notices and toasts. Motion respects `prefers-reduced-motion`. The page still uses one same-origin stylesheet and script, so the strict CSP is unchanged; `theme.css` is merged into `styles.css` and a `favicon.svg` is added.
+- Add a light theme that follows the OS and can be toggled and remembered per browser, a show/hide password control, copy buttons for the MCP endpoint and enrollment values, and quick-setup snippets for GitHub Copilot CLI, Claude Code, VS Code and ChatGPT. The footer and sign-in page show the live server version from `/health` instead of a hard-coded one.
+- Restyle the OAuth consent page that MCP clients open during sign-in, listing what the client will be able to do.
+- Redesign the Jarvis Agent desktop app with the same palette. The Agent gets colorful sidebar navigation, live connection and control status chips, an animated control hero that turns green while armed, stat tiles, toggle switches, modern inputs, scrollbars, expanders and tooltips, a dark Windows title bar, and colored live-activity and session status badges. Approval, question and confirmation dialogs (Arm control, delete sessions, prompt changes) are now themed instead of native message boxes, and Cancel/Deny stays the default action. White text on the new accent passes WCAG AA, and Windows high contrast still maps every new brush to system colors.
+
 ## 1.0.114 - 2026-11-30
 
 - Let GitHub Copilot and Claude Code sign in. Protected-resource metadata now lists the issuer exactly as the authorization server publishes it, `https://<origin>/`. The missing trailing slash made GitHub Copilot and the MCP TypeScript SDK 2.x refuse the server under RFC 8414 section 3.3.

@@ -5,65 +5,80 @@
     <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../Themes/SessionControls.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary>
   </UserControl.Resources>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="14,24,14,20">
-      <TextBlock Text="Prompt injection" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
-      <TextBlock Text="Your editable prompt presets. Plain-text tool context, not system instructions or additional permissions." Style="{StaticResource SessionHint}" Margin="0,8,0,16"/>
-      <Border Style="{StaticResource SessionCard}" Padding="16">
-        <StackPanel>
-          <CheckBox Content="Attach enabled prompts to MCP replies" IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding IsLoaded}" Foreground="{DynamicResource Text}" AutomationProperties.Name="Enable prompt injection"/>
-          <TextBlock Text="Applies to all chats using this local agent. Prompt text is sent to the connected MCP server and client. Do not store secrets here. Changes take effect only after Save changes." Style="{StaticResource SessionHint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-          <TextBlock Text="Prompts do not grant tool access, override host instructions, bypass anti-cheat, or guarantee account safety. Tool permissions and Arm/Pause remain separate." Style="{StaticResource SessionHint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-        </StackPanel>
+    <StackPanel Margin="14,22,14,20">
+      <TextBlock Text="Prompt injection" Style="{StaticResource PageTitle}"/>
+      <TextBlock Text="Your editable prompt presets. Plain-text tool context, not system instructions or additional permissions." Style="{StaticResource PageSubtitle}" Margin="0,7,0,16"/>
+      <Border CornerRadius="18" Padding="18,16" BorderBrush="#55F472B6" BorderThickness="1">
+        <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3A1838" Offset="0"/><GradientStop Color="#1E1B45" Offset="0.6"/><GradientStop Color="#141B36" Offset="1"/></LinearGradientBrush></Border.Background>
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border Width="46" Height="46" CornerRadius="15" VerticalAlignment="Top" BorderBrush="#55FFFFFF" BorderThickness="1">
+            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#F9A8D4" Offset="0"/><GradientStop Color="#EC4899" Offset="0.5"/><GradientStop Color="#8B5CF6" Offset="1"/></LinearGradientBrush></Border.Background>
+            <TextBlock Text="&#xE70F;" Style="{StaticResource Glyph}" FontSize="19" Foreground="White"/>
+          </Border>
+          <StackPanel Grid.Column="1" Margin="16,0,0,0">
+            <CheckBox Content="Attach enabled prompts to MCP replies" IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding IsLoaded}" Style="{StaticResource ToggleSwitch}" Foreground="White" FontWeight="SemiBold" FontSize="14" AutomationProperties.Name="Enable prompt injection"/>
+            <TextBlock Text="Applies to all chats using this local agent. Prompt text is sent to the connected MCP server and client. Do not store secrets here. Changes take effect only after Save changes." Style="{StaticResource SessionHint}" Foreground="#D9D5EE" Margin="0,10,0,0" TextWrapping="Wrap"/>
+            <TextBlock Text="Prompts do not grant tool access, override host instructions, bypass anti-cheat, or guarantee account safety. Tool permissions and Arm/Pause remain separate." Style="{StaticResource SessionHint}" Foreground="#BDB8D9" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Grid>
       </Border>
-      <WrapPanel Margin="0,14,0,10">
-        <Button Content="Add prompt" Command="{Binding AddCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,4" Padding="12,8"/>
-        <Button Content="Delete selected" Command="{Binding DeleteCommand}" Style="{StaticResource SessionButton}" Foreground="{DynamicResource Danger}" Margin="0,0,8,4" Padding="12,8"/>
-        <Button Content="Restore defaults" Command="{Binding RestoreDefaultsCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,4" Padding="12,8"/>
-      </WrapPanel>
-      <TextBlock Text="{Binding Summary}" Style="{StaticResource SessionHint}" Margin="0,0,0,10"/>
+      <Grid Margin="0,14,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <WrapPanel>
+          <Button Command="{Binding AddCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,4" Padding="12,8" AutomationProperties.Name="Add prompt"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,7,0"/><TextBlock Text="Add prompt"/></StackPanel></Button>
+          <Button Command="{Binding DeleteCommand}" Style="{StaticResource SessionDanger}" Margin="0,0,8,4" Padding="12,8" AutomationProperties.Name="Delete selected"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,7,0"/><TextBlock Text="Delete selected"/></StackPanel></Button>
+          <Button Command="{Binding RestoreDefaultsCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,4" Padding="12,8" AutomationProperties.Name="Restore defaults"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7A7;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,7,0"/><TextBlock Text="Restore defaults"/></StackPanel></Button>
+        </WrapPanel>
+        <Border Grid.Column="1" CornerRadius="11" Padding="10,4" Background="{DynamicResource PinkSoft}" BorderBrush="#44F472B6" BorderThickness="1" VerticalAlignment="Center"><TextBlock Text="{Binding Summary}" Style="{StaticResource SessionHint}" Foreground="{DynamicResource Pink}" FontWeight="SemiBold" FontSize="11.5"/></Border>
+      </Grid>
       <Grid MinHeight="320">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
         <StackPanel>
           <CheckBox Content="Select all prompts" IsThreeState="False" IsChecked="{Binding AllPromptsEnabled, Mode=TwoWay}"
-                    IsEnabled="{Binding HasItems}" Margin="0,0,0,10" Foreground="{DynamicResource Text}"
+                    IsEnabled="{Binding HasItems}" Margin="4,0,0,10" Foreground="{DynamicResource Text}" FontWeight="SemiBold"
                     AutomationProperties.Name="Select all prompts" ToolTip="Enable or disable every prompt in the draft; Save changes to apply"/>
-        <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}" Height="300" VerticalAlignment="Top"
-                 Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 ItemContainerStyle="{StaticResource SessionRow}" AutomationProperties.Name="Prompt preset list">
-          <ListBox.ItemTemplate><DataTemplate>
-            <Border Padding="10,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
-              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}" ToolTip="Enable or disable this prompt in the draft"/>
-                <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{DynamicResource Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-              </Grid>
-            </Border>
-          </DataTemplate></ListBox.ItemTemplate>
-        </ListBox>
+          <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}" Height="300" VerticalAlignment="Top"
+                   Background="{DynamicResource Panel}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1" Padding="6"
+                   HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   ItemContainerStyle="{StaticResource SessionRow}" AutomationProperties.Name="Prompt preset list">
+            <ListBox.ItemTemplate><DataTemplate>
+              <Border Padding="10,9">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Center" Margin="0" AutomationProperties.Name="{Binding Title}" ToolTip="Enable or disable this prompt in the draft"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{DynamicResource Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+            </DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
         </StackPanel>
-        <StackPanel Grid.Column="2" IsEnabled="{Binding HasSelection}">
-          <TextBlock Text="TITLE (EDITOR ONLY)" Style="{StaticResource SessionHint}" Margin="0,0,0,6"/>
-          <TextBox Text="{Binding Selected.Title, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource SessionInput}" MaxLength="120" AutomationProperties.Name="Prompt title"/>
-          <CheckBox Content="Enable this prompt" IsChecked="{Binding Selected.Enabled, Mode=TwoWay}" Foreground="{DynamicResource Text}" Margin="0,10,0,12" AutomationProperties.Name="Enable selected prompt"/>
-          <TextBlock Text="PROMPT TEXT" Style="{StaticResource SessionHint}" Margin="0,0,0,6"/>
-          <TextBox Text="{Binding Selected.Text, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource SessionInput}" Height="210"
-                   MaxLength="4000" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                   VerticalContentAlignment="Top" AutomationProperties.Name="Prompt text"/>
-          <TextBlock Text="Up to 4,000 characters per prompt; 16,000 enabled title/body characters total. Sent text, including separators, must also fit 16,000 characters." Style="{StaticResource SessionHint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-        </StackPanel>
+        <Border Grid.Column="2" Style="{StaticResource SessionCard}" Padding="18" VerticalAlignment="Top">
+          <StackPanel IsEnabled="{Binding HasSelection}">
+            <TextBlock Text="TITLE (EDITOR ONLY)" Style="{StaticResource SessionLabel}" Margin="0,0,0,7"/>
+            <TextBox Text="{Binding Selected.Title, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource SessionInput}" MaxLength="120" FontWeight="SemiBold" AutomationProperties.Name="Prompt title"/>
+            <CheckBox Content="Enable this prompt" IsChecked="{Binding Selected.Enabled, Mode=TwoWay}" Style="{StaticResource ToggleSwitch}" Foreground="{DynamicResource Text}" Margin="0,12,0,14" AutomationProperties.Name="Enable selected prompt"/>
+            <TextBlock Text="PROMPT TEXT" Style="{StaticResource SessionLabel}" Margin="0,0,0,7"/>
+            <TextBox Text="{Binding Selected.Text, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource SessionInput}" Height="196"
+                     MaxLength="4000" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                     VerticalContentAlignment="Top" AutomationProperties.Name="Prompt text"/>
+            <TextBlock Text="Up to 4,000 characters per prompt; 16,000 enabled title/body characters total. Sent text, including separators, must also fit 16,000 characters." Style="{StaticResource SessionHint}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
       </Grid>
       <Expander Header="Preview context sent to the AI (draft)" Foreground="{DynamicResource Text}" Margin="0,16,0,0" AutomationProperties.Name="Prompt context preview">
-        <TextBox Text="{Binding Preview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="220" VerticalScrollBarVisibility="Auto"
+        <TextBox Text="{Binding Preview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="220" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12"
                  Style="{StaticResource SessionInput}" Margin="0,10,0,0" AutomationProperties.Name="Prompt context preview text"/>
       </Expander>
-      <WrapPanel Margin="0,16,0,8">
-        <Button Content="Save changes" Command="{Binding SaveCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,4" Padding="14,9"/>
-        <Button Content="Reload saved" Command="{Binding ReloadCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,4" Padding="14,9"/>
-      </WrapPanel>
-      <TextBlock Text="{Binding SavedSummary}" Style="{StaticResource SessionBody}"/>
-      <TextBlock Text="{Binding RuntimeStatus}" Style="{StaticResource SessionHint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
-      <TextBlock Text="{Binding Status}" Style="{StaticResource SessionHint}" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-      <TextBlock Text="{Binding Error}" Style="{StaticResource SessionError}" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+      <Border Style="{StaticResource SessionCard}" Padding="18" Margin="0,16,0,0">
+        <StackPanel>
+          <WrapPanel Margin="0,0,0,8">
+            <Button Command="{Binding SaveCommand}" Style="{StaticResource SessionPrimary}" Margin="0,0,8,4" Padding="14,9" AutomationProperties.Name="Save changes"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74E;" Style="{StaticResource Glyph}" FontSize="12" Margin="0,0,8,0"/><TextBlock Text="Save changes"/></StackPanel></Button>
+            <Button Command="{Binding ReloadCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,4" Padding="14,9" AutomationProperties.Name="Reload saved"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" Style="{StaticResource Glyph}" FontSize="12" Margin="0,0,8,0"/><TextBlock Text="Reload saved"/></StackPanel></Button>
+          </WrapPanel>
+          <TextBlock Text="{Binding SavedSummary}" Style="{StaticResource SessionBody}" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding RuntimeStatus}" Style="{StaticResource SessionHint}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding Status}" Style="{StaticResource SessionHint}" Foreground="{DynamicResource Success}" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          <TextBlock Text="{Binding Error}" Style="{StaticResource SessionError}" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

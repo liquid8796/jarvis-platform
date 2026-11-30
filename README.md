@@ -1,4 +1,4 @@
-# Jarvis Control - 1.0.103
+# Jarvis Control - 1.0.115
 
 ## Synchronized permanent session deletion (1.0.103)
 
@@ -219,10 +219,11 @@ Hướng dẫn chi tiết: [OAuth & MCP](docs/OAUTH-MCP.md), [agent](docs/AGENT.
 
 ## UI preview
 
-The web screenshot uses real web assets with synthetic API fixtures. The Agent screenshot is a real WPF render of the published 1.0.23 assembly using synthetic UI values; the smoke test did not save a profile, connect or arm remote control.
+The web screenshots use the real web assets, served with the production Content Security Policy, against synthetic API fixtures. The Agent screenshot is a real WPF render of the 1.0.115 assembly by `Jarvis.Agent.UiSmoke` using synthetic UI values; the smoke test did not save a profile, connect or arm remote control.
 
 ![Jarvis Control dashboard](docs/screenshots/web-dashboard.png)
-![Jarvis Agent 1.0.23](docs/screenshots/agent-1.0.23.png)
+![Jarvis Control sign-in](docs/screenshots/web-login.png)
+![Jarvis Agent 1.0.115](docs/screenshots/agent-1.0.115.png)
 
 ## Giới hạn quan trọng
 

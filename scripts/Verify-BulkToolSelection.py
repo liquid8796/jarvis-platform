@@ -47,7 +47,7 @@ def verify(browser, output):
                 '/api/admin/tools': fixture['tools'], '/api/admin/capabilities': fixture['tools'],
                 '/api/devices/fixture-device/tools': fixture['tools']}
             if path in routes: return self.reply(200, copy.deepcopy(routes[path]))
-            assets = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'application/javascript; charset=utf-8'), '/styles.css': ('styles.css', 'text/css; charset=utf-8'), '/theme.css': ('theme.css', 'text/css; charset=utf-8')}
+            assets = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'application/javascript; charset=utf-8'), '/styles.css': ('styles.css', 'text/css; charset=utf-8'), '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
             if path in assets:
                 file, mime = assets[path]; return self.reply(200, (WEB / file).read_bytes(), mime)
             self.reply(404, {'error': 'No fixture route'})

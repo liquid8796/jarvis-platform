@@ -1,1 +1,1 @@
-fix(oauth): accept GitHub Copilot and Claude Code sign-in
+feat(ui): redesign Jarvis Control web and Jarvis Agent desktop UI

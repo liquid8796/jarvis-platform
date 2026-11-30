@@ -2,77 +2,103 @@
   <UserControl.Resources>
     <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../Themes/SessionControls.xaml"/></ResourceDictionary.MergedDictionaries>
       <BooleanToVisibilityConverter x:Key="VisibleIfTrue"/>
+      <Style x:Key="StatusBadge" TargetType="Border">
+        <Setter Property="CornerRadius" Value="11"/><Setter Property="Padding" Value="10,4"/><Setter Property="BorderThickness" Value="1"/><Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="Background" Value="{DynamicResource AccentSoft}"/><Setter Property="BorderBrush" Value="#557C3AED"/><Setter Property="TextElement.Foreground" Value="{DynamicResource AccentBright}"/>
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding Status}" Value="Running"><Setter Property="Background" Value="{DynamicResource SuccessSoft}"/><Setter Property="BorderBrush" Value="#5534D399"/><Setter Property="TextElement.Foreground" Value="{DynamicResource Success}"/></DataTrigger>
+          <DataTrigger Binding="{Binding Status}" Value="Waiting"><Setter Property="Background" Value="{DynamicResource WarningSoft}"/><Setter Property="BorderBrush" Value="#55FBBF24"/><Setter Property="TextElement.Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
+          <DataTrigger Binding="{Binding Status}" Value="Stopping"><Setter Property="Background" Value="{DynamicResource DangerSoft}"/><Setter Property="BorderBrush" Value="#55FB7185"/><Setter Property="TextElement.Foreground" Value="{DynamicResource Danger}"/></DataTrigger>
+          <DataTrigger Binding="{Binding Status}" Value="Closed"><Setter Property="Background" Value="#14A3ABC6"/><Setter Property="BorderBrush" Value="#33A3ABC6"/><Setter Property="TextElement.Foreground" Value="{DynamicResource Muted}"/></DataTrigger>
+        </Style.Triggers>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
   <UserControl.InputBindings><KeyBinding Key="F5" Command="{Binding RefreshCommand}"/></UserControl.InputBindings>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <Grid Margin="14,24,14,20">
+  <Grid Margin="14,22,14,20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="260"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel>
-      <TextBlock Text="Sessions" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
-      <TextBlock Text="Independent chats. One local agent. Shared work stays visible." Style="{StaticResource SessionHint}" Margin="0,8,0,16"/>
-      <Border Style="{StaticResource SessionCard}" Padding="16"><StackPanel><TextBlock Text="{Binding Summary}" Style="{StaticResource SessionBody}" FontWeight="SemiBold"/><TextBlock Text="{Binding Updated}" Style="{StaticResource SessionHint}" Margin="0,6,0,0"/></StackPanel></Border>
+      <TextBlock Text="Sessions" Style="{StaticResource PageTitle}"/>
+      <TextBlock Text="Independent chats. One local agent. Shared work stays visible." Style="{StaticResource PageSubtitle}" Margin="0,7,0,16"/>
+      <Border Style="{StaticResource SessionCard}" Padding="16">
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border Style="{StaticResource IconBubble}" Background="{DynamicResource InfoSoft}" TextElement.Foreground="{DynamicResource Info}"><TextBlock Text="&#xE8F2;" Style="{StaticResource Glyph}"/></Border>
+          <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock Text="{Binding Summary}" Style="{StaticResource SessionBody}" FontWeight="SemiBold"/><TextBlock Text="{Binding Updated}" Style="{StaticResource SessionHint}" Margin="0,4,0,0"/></StackPanel>
+        </Grid>
+      </Border>
     </StackPanel>
     <StackPanel Grid.Row="1" Margin="0,16,0,12">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource SessionInput}" Margin="0,0,12,0" AutomationProperties.Name="Filter sessions by name, workspace or ID" ToolTip="Search name, workspace or session ID"/>
-        <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource SessionButton}" ToolTip="Refresh sessions. F5"/>
+        <Grid Margin="0,0,12,0">
+          <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource SessionInput}" Padding="38,10,12,10" AutomationProperties.Name="Filter sessions by name, workspace or ID" ToolTip="Search name, workspace or session ID"/>
+          <TextBlock Text="&#xE721;" Style="{StaticResource Glyph}" FontSize="13" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Left" Margin="14,0,0,0" IsHitTestVisible="False"/>
+          <TextBlock Text="Search name, workspace or session ID" Style="{StaticResource SearchHint}" Margin="41,0,0,0"/>
+        </Grid>
+        <Button Grid.Column="1" Command="{Binding RefreshCommand}" Style="{StaticResource SessionButton}" ToolTip="Refresh sessions. F5" AutomationProperties.Name="Refresh"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" Style="{StaticResource Glyph}" FontSize="12" Margin="0,0,8,0"/><TextBlock Text="Refresh"/></StackPanel></Button>
       </Grid>
-      <CheckBox Content="Show closed sessions" IsChecked="{Binding ShowClosed}" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
-      <Grid Margin="0,10,0,0">
+      <CheckBox Content="Show closed sessions" IsChecked="{Binding ShowClosed}" Style="{StaticResource ToggleSwitch}" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
+      <Grid Margin="0,12,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <WrapPanel VerticalAlignment="Center">
-          <Button Content="Select all" Command="{Binding SelectAllCommand}" Style="{StaticResource SessionButton}" Padding="10,7" Margin="0,0,8,0" ToolTip="Select every visible session, including retained closed sessions"/>
-          <Button Content="Clear" Command="{Binding ClearSelectionCommand}" Style="{StaticResource SessionButton}" Padding="10,7" Margin="0,0,10,0" ToolTip="Clear the multi-session selection"/>
-          <TextBlock Text="{Binding BulkSelectionSummary}" Style="{StaticResource SessionHint}" VerticalAlignment="Center"/>
+          <Button Content="Select all" Command="{Binding SelectAllCommand}" Style="{StaticResource SessionButton}" Padding="11,7" Margin="0,0,8,0" ToolTip="Select every visible session, including retained closed sessions"/>
+          <Button Content="Clear" Command="{Binding ClearSelectionCommand}" Style="{StaticResource SessionButton}" Padding="11,7" Margin="0,0,10,0" ToolTip="Clear the multi-session selection"/>
+          <Border CornerRadius="11" Padding="9,3" Background="{DynamicResource PanelRaised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" VerticalAlignment="Center"><TextBlock Text="{Binding BulkSelectionSummary}" Style="{StaticResource SessionHint}" FontSize="11.5"/></Border>
         </WrapPanel>
         <WrapPanel Grid.Column="1">
-          <Button Content="Stop selected" Command="{Binding StopSelectedSessionsCommand}" Style="{StaticResource SessionButton}" Padding="10,7" Margin="0,0,8,0"/>
-          <Button Content="Delete selected" Command="{Binding DeleteSelectedSessionsCommand}" Style="{StaticResource SessionButton}" Foreground="{DynamicResource Danger}" Padding="10,7" ToolTip="Permanently remove local session history and revoke the selected server handles"/>
+          <Button Command="{Binding StopSelectedSessionsCommand}" Style="{StaticResource SessionButton}" Padding="11,7" Margin="0,0,8,0" AutomationProperties.Name="Stop selected"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE71A;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,7,0"/><TextBlock Text="Stop selected"/></StackPanel></Button>
+          <Button Command="{Binding DeleteSelectedSessionsCommand}" Style="{StaticResource SessionDanger}" Padding="11,7" ToolTip="Permanently remove local session history and revoke the selected server handles" AutomationProperties.Name="Delete selected"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,7,0"/><TextBlock Text="Delete selected"/></StackPanel></Button>
         </WrapPanel>
       </Grid>
     </StackPanel>
     <Grid Grid.Row="2" MinHeight="110">
-      <ListBox ItemContainerStyle="{StaticResource SessionRow}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Session activity list">
+      <ListBox ItemContainerStyle="{StaticResource SessionRow}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1" Padding="6" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Session activity list">
         <ListBox.ItemTemplate><DataTemplate>
-          <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="16,14">
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="105"/></Grid.ColumnDefinitions>
-              <CheckBox IsChecked="{Binding IsBulkSelected, Mode=TwoWay}" IsEnabled="{Binding CanBulkSelect}" VerticalAlignment="Top" Margin="0,3,10,0" AutomationProperties.Name="Select session for bulk action" ToolTip="Select this session for Stop selected or Delete selected. Closed sessions can only be deleted."/>
+          <Border Padding="14,12">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <CheckBox IsChecked="{Binding IsBulkSelected, Mode=TwoWay}" IsEnabled="{Binding CanBulkSelect}" VerticalAlignment="Top" Margin="0,2,10,0" AutomationProperties.Name="Select session for bulk action" ToolTip="Select this session for Stop selected or Delete selected. Closed sessions can only be deleted."/>
               <StackPanel Grid.Column="1" Margin="0,0,12,0">
                 <TextBox Text="{Binding Label, Mode=OneWay}" Style="{StaticResource SessionSelectableText}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.Name="Session name" AutomationProperties.HelpText="Selectable text. Drag with the mouse, then copy." ToolTip="Drag to select the session name; Ctrl+C or right-click to copy."/>
-                <TextBox Text="{Binding SessionId, Mode=OneWay}" Style="{StaticResource SessionSelectableText}" Foreground="{DynamicResource Muted}" FontFamily="Consolas" FontSize="12" Margin="0,4,0,0" AutomationProperties.Name="Session ID" AutomationProperties.HelpText="Selectable text. Drag with the mouse, then copy." ToolTip="Drag to select the session ID; Ctrl+C or right-click to copy."/>
-                <TextBlock Text="{Binding Workspace}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Workspace}" Margin="0,6,0,0"/>
-                <TextBlock Text="{Binding WorkSummary}" Style="{StaticResource SessionHint}" Margin="0,7,0,0"/>
+                <TextBox Text="{Binding SessionId, Mode=OneWay}" Style="{StaticResource SessionSelectableText}" Foreground="{DynamicResource AccentBright}" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Margin="0,4,0,0" AutomationProperties.Name="Session ID" AutomationProperties.HelpText="Selectable text. Drag with the mouse, then copy." ToolTip="Drag to select the session ID; Ctrl+C or right-click to copy."/>
+                <StackPanel Orientation="Horizontal" Margin="0,7,0,0"><TextBlock Text="&#xE8B7;" Style="{StaticResource Glyph}" FontSize="11" Foreground="{DynamicResource Warning}" Margin="0,0,7,0"/><TextBlock Text="{Binding Workspace}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Workspace}"/></StackPanel>
+                <TextBlock Text="{Binding WorkSummary}" Style="{StaticResource SessionHint}" Margin="0,6,0,0"/>
               </StackPanel>
-              <StackPanel Grid.Column="2" HorizontalAlignment="Right">
-                <Border BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="6" Padding="10,5"><TextBlock Text="{Binding Status}" Foreground="{DynamicResource Text}" FontSize="12" FontWeight="SemiBold"/></Border>
-                <TextBlock Text="{Binding Unread, StringFormat={}{0} unread events}" Style="{StaticResource SessionHint}" Margin="0,10,0,0" TextAlignment="Right"/>
+              <StackPanel Grid.Column="2" HorizontalAlignment="Right" MinWidth="96">
+                <Border Style="{StaticResource StatusBadge}"><TextBlock Text="{Binding Status}" FontSize="11.5" FontWeight="SemiBold"/></Border>
+                <TextBlock Text="{Binding Unread, StringFormat={}{0} unread events}" Style="{StaticResource SessionHint}" FontSize="11" Margin="0,10,0,0" TextAlignment="Right"/>
               </StackPanel>
             </Grid>
           </Border>
         </DataTemplate></ListBox.ItemTemplate>
       </ListBox>
-      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="24" Visibility="{Binding IsEmpty, Converter={StaticResource VisibleIfTrue}}">
-        <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding EmptyMessage}" Style="{StaticResource SessionBody}"/><TextBlock Text="Metadata and coordination events only. Session handles and transcripts are never displayed here." Style="{StaticResource SessionHint}" Margin="0,10,0,0"/></StackPanel>
+      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1" CornerRadius="14" Padding="24" Visibility="{Binding IsEmpty, Converter={StaticResource VisibleIfTrue}}">
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="520">
+          <Border Width="54" Height="54" CornerRadius="18" Background="{DynamicResource InfoSoft}" BorderBrush="#4422D3EE" BorderThickness="1" HorizontalAlignment="Center"><TextBlock Text="&#xE8F2;" Style="{StaticResource Glyph}" FontSize="22" Foreground="{DynamicResource Info}"/></Border>
+          <TextBlock Text="{Binding EmptyMessage}" Style="{StaticResource SessionBody}" FontWeight="SemiBold" TextAlignment="Center" Margin="0,12,0,0"/>
+          <TextBlock Text="Metadata and coordination events only. Session handles and transcripts are never displayed here." Style="{StaticResource SessionHint}" TextAlignment="Center" Margin="0,8,0,0"/>
+        </StackPanel>
       </Border>
     </Grid>
     <Border Grid.Row="3" Style="{StaticResource SessionCard}" Padding="16" Margin="0,12,0,0" Visibility="{Binding HasSelection, Converter={StaticResource VisibleIfTrue}}">
       <StackPanel>
         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <StackPanel Margin="0,0,12,0"><TextBlock Text="{Binding Selected.Label}" Style="{StaticResource SessionBody}" FontWeight="SemiBold"/><TextBlock Text="{Binding Selected.WorkspaceRevision}" Style="{StaticResource SessionHint}" Margin="0,4,0,0"/></StackPanel>
-          <WrapPanel Grid.Column="1"><Button Content="Stop work" Command="{Binding StopCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,0" Padding="12,9"/><Button Content="Delete session" Command="{Binding DeleteCommand}" Style="{StaticResource SessionButton}" Foreground="{DynamicResource Danger}" Padding="12,9"/></WrapPanel>
+          <StackPanel Margin="0,0,12,0"><TextBlock Text="{Binding Selected.Label}" Style="{StaticResource SessionBody}" FontWeight="SemiBold" FontSize="14"/><TextBlock Text="{Binding Selected.WorkspaceRevision}" Style="{StaticResource SessionHint}" Margin="0,4,0,0"/></StackPanel>
+          <WrapPanel Grid.Column="1">
+            <Button Command="{Binding StopCommand}" Style="{StaticResource SessionButton}" Margin="0,0,8,0" Padding="12,9" AutomationProperties.Name="Stop work"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE71A;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,7,0"/><TextBlock Text="Stop work"/></StackPanel></Button>
+            <Button Command="{Binding DeleteCommand}" Style="{StaticResource SessionDanger}" Padding="12,9" AutomationProperties.Name="Delete session"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,7,0"/><TextBlock Text="Delete session"/></StackPanel></Button>
+          </WrapPanel>
         </Grid>
         <Expander Header="Identity and held resources" Foreground="{DynamicResource Text}" Margin="0,12,0,0" AutomationProperties.Name="Selected session details">
-          <ScrollViewer MaxHeight="180" Margin="0,8,0,0"><StackPanel>
-            <TextBlock Text="{Binding Selected.SessionId}" Style="{StaticResource SessionBody}" FontFamily="Consolas"/>
+          <ScrollViewer MaxHeight="180" Margin="0,8,0,0"><StackPanel Margin="8,0,0,0">
+            <TextBlock Text="{Binding Selected.SessionId}" Style="{StaticResource SessionBody}" FontFamily="Cascadia Mono, Consolas" Foreground="{DynamicResource AccentBright}"/>
             <TextBlock Text="{Binding Selected.Workspace}" Style="{StaticResource SessionHint}" Margin="0,8,0,0"/>
             <TextBlock Text="{Binding Selected.Parent, StringFormat=Parent: {0}}" Style="{StaticResource SessionHint}" Margin="0,8,0,0"/>
             <TextBlock Text="{Binding Selected.LastActive, StringFormat=Last active: {0}}" Style="{StaticResource SessionHint}" Margin="0,8,0,0"/>
             <TextBlock Text="{Binding Selected.TaskQueue}" Style="{StaticResource SessionHint}" Margin="0,8,0,0"/>
-            <TextBlock Text="HELD" Style="{StaticResource SessionHint}" FontWeight="SemiBold" Margin="0,12,0,4"/>
-            <TextBlock Text="{Binding Selected.HeldResources}" Style="{StaticResource SessionBody}" FontFamily="Consolas" FontSize="12"/>
-            <TextBlock Text="WAITING FOR" Style="{StaticResource SessionHint}" FontWeight="SemiBold" Margin="0,12,0,4"/>
-            <TextBlock Text="{Binding Selected.WaitingResources}" Style="{StaticResource SessionBody}" FontFamily="Consolas" FontSize="12"/>
+            <TextBlock Text="HELD" Style="{StaticResource SessionLabel}" Margin="0,12,0,4"/>
+            <TextBlock Text="{Binding Selected.HeldResources}" Style="{StaticResource SessionBody}" FontFamily="Cascadia Mono, Consolas" FontSize="12"/>
+            <TextBlock Text="WAITING FOR" Style="{StaticResource SessionLabel}" Margin="0,12,0,4"/>
+            <TextBlock Text="{Binding Selected.WaitingResources}" Style="{StaticResource SessionBody}" FontFamily="Cascadia Mono, Consolas" FontSize="12"/>
           </StackPanel></ScrollViewer>
         </Expander>
       </StackPanel>
@@ -80,7 +106,7 @@
     <StackPanel Grid.Row="4" Margin="0,12,0,0">
       <TextBlock Text="{Binding ActionMessage}" Style="{StaticResource SessionHint}" AutomationProperties.LiveSetting="Polite"/>
       <TextBlock Text="{Binding Error}" Style="{StaticResource SessionError}"/>
-      <TextBlock Text="Stop work affects only checked open sessions. Delete permanently removes local metadata/mailbox history, retains a non-resurrectable tombstone, and synchronizes handle revocation to the MCP server. To stop every session globally, use the separate Pause control." Style="{StaticResource SessionHint}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+      <TextBlock Text="Stop work affects only checked open sessions. Delete permanently removes local metadata/mailbox history, retains a non-resurrectable tombstone, and synchronizes handle revocation to the MCP server. To stop every session globally, use the separate Pause control." Style="{StaticResource SessionHint}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
     </StackPanel>
   </Grid>
   </ScrollViewer>

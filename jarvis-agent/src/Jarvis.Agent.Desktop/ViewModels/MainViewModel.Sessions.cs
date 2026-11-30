@@ -28,8 +28,7 @@ public sealed partial class MainViewModel
             settings => _runtime?.ApplyExecutionSettings(settings));
         PromptInjection = new(new Jarvis.Agent.Core.Prompts.PromptInjectionStore(System.IO.Path.Combine(_settingsRoot, "prompt-injection.json")),
             settings => _runtime?.Connection.ConfigurePromptContext(settings.CreateContext()),
-            message => MessageBox.Show(_owner, message, "Prompt injection", MessageBoxButton.YesNo,
-                MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+            message => ThemedDialog.Confirm(_owner, "Prompt injection", message, "Continue"));
         Sessions = new(() => _runtime?.Connection.GetLocalSessionOverview() ?? [],
             () => _runtime?.Connection.IsConnected == true,
             identity => _runtime!.Connection.StopSession(identity),
@@ -41,9 +40,8 @@ public sealed partial class MainViewModel
                 var consequences = many
                     ? "Their queued work and owned processes will be cancelled. Local metadata and mailbox history will be permanently removed, and their protected handles will be revoked on the server. Other sessions will not be paused."
                     : "Its queued work and owned processes will be cancelled. Local metadata and mailbox history will be permanently removed, and its protected handle will be revoked on the server. Other sessions will not be paused.";
-                return MessageBox.Show(_owner, $"Delete {target}?\n\n{consequences}",
-                    many ? "Delete selected sessions" : "Delete this session",
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+                return ThemedDialog.Confirm(_owner, many ? "Delete selected sessions" : "Delete this session",
+                    $"Delete {target}?\n\n{consequences}", "Delete", danger: true);
             });
         ClearWorkspaceCommand = new(() => { Workspace = ""; AdditionalDirectories.Clear(); SelectedDirectory = null; WorkspaceStatus = "No default workspace. Save or reconnect to apply this default to new sessions."; });
         SaveWorkspaceDefaultsCommand = new(() =>

@@ -40,6 +40,7 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
         var token = antiforgery.GetAndStoreTokens(HttpContext);
         var choices = string.Join("", devices.Select(d => $"<option value=\"{E(d.Id)}\">{E(d.Name)}</option>"));
         var name = await clients.GetDisplayNameAsync(client, ct) ?? request.ClientId!;
+        var badge = name.Length > 0 && char.IsLetterOrDigit(name[0]) ? char.ToUpperInvariant(name[0]).ToString() : "?";
         // OpenIddict extracts POST parameters from the form, not the action query string.
         // Preserve repeated values and HTML-encode both names and values. Local controls
         // are generated below and must never be supplied by the authorization query.
@@ -48,19 +49,24 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
             .SelectMany(p => p.Value.Select(value =>
                 $"<input type=\"hidden\" name=\"{E(p.Key)}\" value=\"{E(value)}\">")));
         var html = $$"""
-        <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>Authorize · Jarvis Control</title><link rel="stylesheet" href="/styles.css">
-        <main class="auth-shell"><section class="auth-card"><div class="brand-orb">J</div><p class="eyebrow">SECURE CONNECTION</p>
+        <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta name="color-scheme" content="dark light"><title>Authorize · Jarvis Control</title>
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css"></head>
+        <body><main class="auth-shell"><section class="auth-card consent-card">
+        <div class="consent-brand" aria-hidden="true"><div class="brand-orb">J</div><span class="consent-link"></span><div class="client-badge">{{E(badge)}}</div></div>
+        <p class="eyebrow">SECURE CONNECTION</p>
         <h1>Connect your workspace.</h1><p><strong>{{E(name)}}</strong> requests permission to call tools on one device.</p>
-        <div class="notice">This can read files, execute commands and control your desktop. The agent still requires your local approval.
+        <ul class="consent-perms"><li>Read and edit files in your workspace</li><li>Run commands and processes</li><li>Control your browser and desktop apps</li></ul>
+        <div class="notice">The agent still requires your local approval for sensitive actions.
         Never authorize a client you do not recognize.</div>
         <form method="post" action="{{E(Request.Path)}}">
         {{parameters}}
         <input type="hidden" name="__RequestVerificationToken" value="{{E(token.RequestToken)}}">
         <label>Allow access to<select name="deviceId" required>{{choices}}</select></label>
+        {{(devices.Count == 0 ? "<p class=\"form-error\">No enabled device yet. Enroll a device in Jarvis Control first, then try again.</p>" : "")}}
         <div class="button-row"><button name="decision" value="allow" class="primary" {{(devices.Count == 0 ? "disabled" : "")}}>Authorize selected device</button>
         <button name="decision" value="deny" formnovalidate>Cancel</button></div></form>
-        <p class="muted">Access tokens expire in 10 minutes. Disabling this device or account revokes access.</p></section></main></html>
+        <p class="muted small">Access tokens expire in 10 minutes. Disabling this device or account revokes access.</p></section></main></body></html>
         """;
         Response.Headers.CacheControl = "no-store";
         return Content(html, "text/html");

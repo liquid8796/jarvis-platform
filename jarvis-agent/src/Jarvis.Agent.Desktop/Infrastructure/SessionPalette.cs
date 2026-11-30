@@ -4,16 +4,21 @@ using System.Windows.Media;
 
 namespace Jarvis.Agent.Desktop.Infrastructure;
 
-/// <summary>New session pages use dynamic semantic tokens and follow Windows high-contrast changes.</summary>
+/// <summary>Pages use dynamic semantic tokens and follow Windows high-contrast changes.</summary>
 public static class SessionPalette
 {
+    private static readonly string[] Surfaces = ["Bg", "Panel", "Side", "PanelRaised", "Hover", "Input", "AccentSoft", "SuccessSoft", "DangerSoft",
+        "WarningSoft", "InfoSoft", "PinkSoft", "BlueSoft", "SidebarGradient", "HeroGradient", "ArmedGradient", "HeroGlow"];
+    private static readonly string[] Inks = ["Text", "Muted", "Subtle", "Line", "Danger", "Warning", "Success", "Info", "Pink", "Blue", "CardBorder", "BorderMidBrush",
+        "OnHero", "OnHeroMuted", "OnHeroAccent"];
+    private static readonly string[] Accents = ["Accent", "AccentBright", "BrandGradient", "PrimaryGradient"];
     private static Application? _application;
     private static readonly Dictionary<string, object> Original = new();
     public static void EnsureInitialized()
     {
         if (Application.Current is not { } app || ReferenceEquals(_application, app)) return;
         _application = app;
-        foreach (var key in new[] { "Bg", "Panel", "Text", "Muted", "Line", "Accent", "OnAccent", "Danger", "Warning" })
+        foreach (var key in Surfaces.Concat(Inks).Concat(Accents).Append("OnAccent"))
             Original[key] = app.FindResource(key);
         SystemParameters.StaticPropertyChanged += Changed;
         app.Exit += (_, _) => SystemParameters.StaticPropertyChanged -= Changed;
@@ -31,9 +36,9 @@ public static class SessionPalette
             foreach (var pair in Original) app.Resources[pair.Key] = pair.Value;
             return;
         }
-        foreach (var key in new[] { "Bg", "Panel" }) app.Resources[key] = SystemColors.WindowBrush;
-        foreach (var key in new[] { "Text", "Muted", "Line", "Danger", "Warning" }) app.Resources[key] = SystemColors.WindowTextBrush;
-        app.Resources["Accent"] = SystemColors.HighlightBrush;
+        foreach (var key in Surfaces) app.Resources[key] = SystemColors.WindowBrush;
+        foreach (var key in Inks) app.Resources[key] = SystemColors.WindowTextBrush;
+        foreach (var key in Accents) app.Resources[key] = SystemColors.HighlightBrush;
         app.Resources["OnAccent"] = SystemColors.HighlightTextBrush;
     }
 }

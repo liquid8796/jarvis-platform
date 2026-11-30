@@ -22,6 +22,8 @@ public partial class MainWindow : Window
     public MainWindow(string? settingsRoot, bool loadProfile)
     {
         InitializeComponent();
+        Infrastructure.SessionPalette.EnsureInitialized();
+        Infrastructure.WindowTheme.UseDarkChrome(this);
         AddHandler(Mouse.PreviewMouseWheelEvent, new MouseWheelEventHandler(HandleContainerMouseWheel), true);
         _model = new MainViewModel(this, settingsRoot, loadProfile); DataContext = _model;
         if (_model.InitialProfile is { } profile) try { TokenBox.Password = AgentProfile.GetToken(profile); } catch (Exception) { }

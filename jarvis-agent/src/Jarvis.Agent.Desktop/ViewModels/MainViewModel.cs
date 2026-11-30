@@ -34,8 +34,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public string? SelectedDirectory { get => _selectedDirectory; set => Set(ref _selectedDirectory, value); }
     public bool AllowLoopbackHttp { get => _loopback; set => Set(ref _loopback, value); }
     public string Token { private get; set; } = ""; // PasswordBox supplies this directly; never written to activity/logs.
-    public string Status { get => _status; private set => Set(ref _status, value); }
-    public string Control { get => _control; private set => Set(ref _control, value); }
+    public string Status { get => _status; private set { Set(ref _status, value); PropertyChanged?.Invoke(this, new(nameof(StatusTone))); } }
+    /// <summary>Visual tone for the connection chip: ok, busy (connecting/retrying) or off.</summary>
+    public string StatusTone => _status switch
+    {
+        "Connected securely" => "ok",
+        "Not connected" or "Disconnected" => "off",
+        _ => "busy"
+    };
+    public string Control { get => _control; private set { Set(ref _control, value); PropertyChanged?.Invoke(this, new(nameof(IsArmed))); } }
+    public bool IsArmed => _control.StartsWith("Armed", StringComparison.Ordinal);
     public string Error { get => _error; private set => Set(ref _error, value); }
     public string ConnectLabel => _runtime is null ? "Save & connect" : "Disconnect";
     public string ToolCount => Tools.Count.ToString();
@@ -129,8 +137,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                     host = picker.FileName;
                 }
                 var folder = BrowserIntegration.Install(host);
-                MessageBox.Show(owner, "Dedicated browser host registered for this Windows user.\n\nIn Chrome or Edge: open Extensions, enable Developer mode, choose Load unpacked and select:\n\n" + folder,
-                    "Browser integration", MessageBoxButton.OK, MessageBoxImage.Information);
+                ThemedDialog.Inform(owner, "Browser integration", "Dedicated browser host registered for this Windows user.\n\nIn Chrome or Edge: open Extensions, enable Developer mode, choose Load unpacked and select:\n\n" + folder);
             }
             catch (Exception ex) { Fail(ex); }
         });
@@ -185,8 +192,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private void Arm()
     {
         if (_runtime?.Connection.IsConnected != true) { Error = "Connect the agent before arming control."; return; }
-        if (MessageBox.Show(_owner, "Allow your authorized MCP client to request actions until you pause or disconnect?\n\nThere is no automatic expiry. Temporary network reconnects keep this choice; restarting the app starts paused. Tools selected in Tool permissions run without asking again, except unified_exec.exec_command unless you explicitly choose Always approve for that tool. Other sensitive actions still require approval. Project directories are working context, not a sandbox. Windows permissions still apply.\n\nPause any time with Ctrl + Alt + Pause.",
-            "Arm local control", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!ThemedDialog.Confirm(_owner, "Arm local control", "Allow your authorized MCP client to request actions until you pause or disconnect?\n\nThere is no automatic expiry. Temporary network reconnects keep this choice; restarting the app starts paused. Tools selected in Tool permissions run without asking again, except unified_exec.exec_command unless you explicitly choose Always approve for that tool. Other sensitive actions still require approval. Project directories are working context, not a sandbox. Windows permissions still apply.\n\nPause any time with Ctrl + Alt + Pause.",
+            "Arm control", glyph: "\uE72E")) return;
         _runtime.Arm(); Control = "Armed · until you pause"; Error = "";
     }
     public void Pause() { _runtime?.Pause(); Control = "Control paused"; }

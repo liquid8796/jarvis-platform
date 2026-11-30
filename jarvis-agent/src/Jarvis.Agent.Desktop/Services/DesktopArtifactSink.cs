@@ -19,7 +19,7 @@ public sealed class DesktopArtifactSink(Window owner) : IArtifactSink
         var view = new WebView2();
         var window = new Window { Title = artifact.Title + " · Jarvis visual", Width = 1020, Height = 740, Content = view,
             WindowStartupLocation = WindowStartupLocation.CenterScreen };
-        _windows.Enqueue(window); window.Closed += (_, _) => view.Dispose(); window.Show();
+        _windows.Enqueue(window); window.Closed += (_, _) => view.Dispose(); Infrastructure.WindowTheme.UseDarkChrome(window); window.Show();
         try
         {
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(AgentProfile.Root, "webview"));
