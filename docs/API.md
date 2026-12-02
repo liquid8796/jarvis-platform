@@ -1,5 +1,11 @@
 # API overview
 
+## Multi-device routing — 1.0.117
+
+`jarvis__list_devices({})` exposes only the enabled computers covered by the current grant, with their IDs, names and online status. For an all-devices grant, supply `_jarvis.device` (enrollment ID or unique full name), or reuse the session handle issued for the requested PC. An explicit selector must agree with the handle. Device names are display data resolved within the authorized set. An offline target is never substituted with another online computer.
+
+The designated profile for an all-devices grant has a stable account-level ID. Its `jarvis__whoami` projection uses `devices`. Single-device grants retain the enrollment identity and `device` projection documented below.
+
 ## Permanent application-session deletion — 1.0.103
 
 Permanent deletion is an Agent-operator action, not a model-discoverable MCP tool. The Desktop **Delete session / Delete selected** controls remove the selected session's local metadata and mailbox events, cancel only its owned work and create an indefinite local tombstone. The existing `session__stop_work` call remains resumable, while raw `session__close` remains a terminal-close compatibility operation that can retain metadata until the operator deletes it.

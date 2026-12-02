@@ -5,7 +5,8 @@ public static class ConnectionIdentityToolNames
 {
     public const string Profile = "jarvis__profile";
     public const string WhoAmI = "jarvis__whoami";
-    public static bool IsReserved(string name) => name is Profile or WhoAmI;
+    public const string ListDevices = "jarvis__list_devices";
+    public static bool IsReserved(string name) => name is Profile or WhoAmI or ListDevices;
 }
 
 // Explicit projections prevent Identity/Device entities (passwords, stamps, tokens) being serialized.
@@ -16,3 +17,4 @@ public sealed record ConnectionDevice(string Id, string? Name, bool Enabled, boo
 public sealed record ConnectionServer(string Origin, string Version);
 public sealed record ConnectionIdentity(ConnectionProfile Profile, ConnectionAccount Account,
     ConnectionDevice Device, ConnectionServer Server);
+public sealed record RoutableDevice(string Id, string Name, bool Online);

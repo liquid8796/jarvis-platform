@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -121,15 +122,20 @@ public sealed class AgentTaskExecutionTests
     {
         using var app = new ServerFixture(); using var admin = await app.Admin();
         await using var peer = await TaskAgentPeer.ConnectAsync(app, admin);
-        var command = OperatingSystem.IsWindows() ? "Write-Output STARTED; Start-Sleep -Seconds 30; Write-Output MUST_NOT_FINISH"
-            : "echo STARTED; sleep 30; echo MUST_NOT_FINISH";
+        var command = OperatingSystem.IsWindows()
+            ? "Set-Content process.pid.tmp $PID; Move-Item process.pid.tmp process.pid; Start-Sleep -Seconds 30; Set-Content must-not-finish.txt DONE"
+            : "echo $$ > process.pid.tmp; mv process.pid.tmp process.pid; sleep 30; echo DONE > must-not-finish.txt";
         var task = await peer.CreateAsync(admin, Plan(Command("long", command, timeout: 60)));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        while (peer.StartedJobId is null) await Task.Delay(50, timeout.Token);
+        var pidFile = Path.Combine(peer.Workspace, "process.pid");
+        while (peer.StartedJobId is null || !File.Exists(pidFile)) await Task.Delay(50, timeout.Token);
+        using var shell = Process.GetProcessById(int.Parse((await File.ReadAllTextAsync(pidFile, timeout.Token)).Trim()));
+        Assert.Equal(1, peer.Processes.RunningCount);
         (await admin.PostAsJsonAsync(peer.Url(task.TaskId, "/cancel"), new { })).EnsureSuccessStatusCode();
         Assert.Equal("CANCELLED", (await peer.TerminalAsync(admin, task.TaskId)).Status);
-        while (!(await peer.JobAsync()).GetProperty("done").GetBoolean()) await Task.Delay(50, timeout.Token);
-        Assert.DoesNotContain("MUST_NOT_FINISH", (await peer.JobAsync()).GetProperty("output").GetString());
+        await shell.WaitForExitAsync(timeout.Token);
+        while (peer.Processes.RunningCount != 0) await Task.Delay(50, timeout.Token);
+        Assert.False(File.Exists(Path.Combine(peer.Workspace, "must-not-finish.txt")));
         peer.Connection.Pause();
         Assert.Equal("CANCELLED", (await admin.GetFromJsonAsync<RemoteTaskSnapshot>(peer.Url(task.TaskId), WireJson.Options))!.Status);
     }

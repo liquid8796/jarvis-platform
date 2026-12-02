@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Claims;
 using Jarvis.McpServer.Security;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -12,21 +11,21 @@ namespace Jarvis.McpServer.Infrastructure;
 /// </summary>
 public sealed class McpToolCatalogChangeHub
 {
-    private sealed record Registration(string OwnerId, string DeviceId, ModelContextProtocol.Server.McpServer Server);
+    private sealed record Registration(string OwnerId, string? DeviceId, ModelContextProtocol.Server.McpServer Server);
     private readonly ConcurrentDictionary<string, Registration> _sessions = new(StringComparer.Ordinal);
 
     public async Task RunSessionAsync(HttpContext http, ModelContextProtocol.Server.McpServer server, CancellationToken ct)
     {
         var ownerId = CurrentAccess.UserId(http.User);
-        var deviceId = http.User.FindFirstValue(CurrentAccess.DeviceClaim);
+        var access = CurrentAccess.ReadDeviceAccess(http.User);
         var key = server.SessionId;
-        if (key is null || string.IsNullOrWhiteSpace(deviceId))
+        if (key is null || access is null)
         {
             await server.RunAsync(ct);
             return;
         }
 
-        _sessions[key] = new(ownerId, deviceId, server);
+        _sessions[key] = new(ownerId, access.Value.BoundDeviceId, server);
         try { await server.RunAsync(ct); }
         finally { _sessions.TryRemove(key, out _); }
     }
@@ -34,7 +33,7 @@ public sealed class McpToolCatalogChangeHub
     public Task NotifyDeviceAsync(string ownerId, string deviceId, CancellationToken ct = default) =>
         NotifyAsync(registration =>
             StringComparer.Ordinal.Equals(registration.OwnerId, ownerId) &&
-            StringComparer.Ordinal.Equals(registration.DeviceId, deviceId), ct);
+            (registration.DeviceId is null || StringComparer.Ordinal.Equals(registration.DeviceId, deviceId)), ct);
 
     public Task NotifyAllAsync(CancellationToken ct = default) => NotifyAsync(_ => true, ct);
 

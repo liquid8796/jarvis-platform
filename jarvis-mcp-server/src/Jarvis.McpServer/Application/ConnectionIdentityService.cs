@@ -7,6 +7,8 @@ namespace Jarvis.McpServer.Application;
 /// <summary>Read-only projection of an already authenticated OAuth owner/device binding.</summary>
 public sealed class ConnectionIdentityService(AppDbContext db, IAgentRouter router, JarvisOptions options)
 {
+    public ConnectionServer Server => new(options.PublicOrigin,
+        typeof(ConnectionIdentityService).Assembly.GetName().Version?.ToString(3) ?? "unknown");
     // These IDs come only from CurrentAccess, never from tool arguments. The join rechecks ownership
     // and authorization while reading display fields; no Agent call or session is needed.
     public async Task<ConnectionIdentity> ReadAsync(string ownerId, string deviceId, CancellationToken ct)
@@ -38,7 +40,7 @@ public sealed class ConnectionIdentityService(AppDbContext db, IAgentRouter rout
             new(row.AccountId, name, email, row.Role, row.Status),
             new(row.DeviceId, deviceName, row.Enabled, router.IsOnline(row.AccountId, row.DeviceId),
                 Display(row.Platform), Display(row.AgentVersion), row.LastSeenAt > 0 ? row.LastSeenAt : null),
-            new(options.PublicOrigin, typeof(ConnectionIdentityService).Assembly.GetName().Version?.ToString(3) ?? "unknown"));
+            Server);
     }
 
     private static string? Display(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

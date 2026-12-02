@@ -1,3 +1,8 @@
+## 1.0.117 - 2026-12-03
+
+- Add explicit OAuth consent to reach the account's enabled devices. Existing single-device grants keep their original scope. Each chat can discover enrolled computers, choose a PC by name or ID, and reuse a session handle tied to that PC.
+- Keep the connected Agent online when another PC attempts to use the same enrollment. Each PC needs its own Device ID and token.
+
 ## 1.0.116 - 2026-12-03
 
 - After a healthy OCI promotion, retain the running MCP release and the release that ran immediately before it. Serialize deployments and skip directories with live process references, mounted content, or an unrecognized layout. A cleanup failure leaves the healthy service running and logs a warning.

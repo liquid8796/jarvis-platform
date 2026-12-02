@@ -69,7 +69,7 @@ public sealed class AgentTaskRobustnessTests
         await reconnected.Task.WaitAsync(timeout.Token);
         Assert.Equal("INTERRUPTED", (await peer.TerminalAsync(admin, task.TaskId)).Status);
         Assert.Equal(1, peer.Approval.Calls); Assert.True(peer.Gate.IsArmed);
-        while (!(await peer.JobAsync()).GetProperty("done").GetBoolean()) await Task.Delay(50, timeout.Token);
+        while (peer.Processes.RunningCount != 0) await Task.Delay(50, timeout.Token);
     }
 
     [Fact]

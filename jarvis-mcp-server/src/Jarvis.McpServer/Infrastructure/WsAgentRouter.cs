@@ -57,8 +57,16 @@ public sealed partial class WsAgentRouter(IDbContextFactory<AppDbContext> contex
                 ? AgentProtocolCapabilities.Negotiate(hello.Capabilities) : [];
             peer.InitializeExecutionSettings(hello.ExecutionSettings);
             peer.UpdateCatalog(hello.CatalogGeneration, hello.CatalogDigest);
-            // A new connection replaces only this enrolled device, never other users' connections.
-            _peers.AddOrUpdate(device.Id, peer, (_, previous) => { previous.Wire.Abort(); return peer; });
+            // The existing socket owns its in-flight calls until disconnect or heartbeat expiry.
+            // A second PC using a copied enrollment must not make the two reconnect loops evict one another.
+            if (!_peers.TryAdd(device.Id, peer))
+            {
+                logger.LogInformation("Duplicate Agent connection rejected for device={DeviceId}", device.Id);
+                await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation,
+                    "This enrollment is already connected. Use this PC's own Device ID and enrollment token.",
+                    handshake.Token);
+                return;
+            }
             var current = await db.Devices.SingleAsync(d => d.Id == device.Id, stop.Token);
             current.CapabilitiesJson = JsonSerializer.Serialize(hello.Tools, WireJson.Options);
             current.Platform = hello.Platform[..Math.Min(hello.Platform.Length, 200)];

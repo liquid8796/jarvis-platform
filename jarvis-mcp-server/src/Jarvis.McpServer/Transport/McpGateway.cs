@@ -30,45 +30,69 @@ public sealed class McpGateway(
 
     public async Task<ListToolsResult> ListAsync(CancellationToken ct)
     {
-        var (user, device) = await CurrentAccess.RequireMcpAsync(Http, db, ct);
-        var resolved = await deviceTools.ResolveAsync(user.Id, device.Id, ct);
-        var capabilities = resolved.ToDictionary(t => t.Descriptor.Id, t => t.Descriptor, StringComparer.Ordinal);
-        var scoped = capabilities.ContainsKey("session.open");
+        var grant = await CurrentAccess.RequireMcpGrantAsync(Http, db, ct);
+        var allDevices = grant.AllDevices;
+        var catalogs = await deviceTools.ResolveManyAsync(grant.User.Id, grant.Devices.Select(d => d.Id).ToArray(), ct);
+        var byDevice = catalogs.Values;
+        var scoped = byDevice.Any(catalog => catalog.Any(t => t.Descriptor.Id == "session.open"));
+        var direct = DirectTools(byDevice, allDevices);
+        var tools = direct.Values.Select(tool => PublicTool(
+            tool.PublicDescriptor, tool.PublicName, tool.Description, scoped, allDevices)).ToList();
+        tools.AddRange(DynamicAgentToolGateway.List(scoped, sessions, allDevices));
+        tools.AddRange(McpIdentityTools.List(allDevices));
 
-        var directCandidates = resolved.Where(IsDirectVisible).ToArray();
-        var directNames = directCandidates.GroupBy(t => t.PublicName, StringComparer.Ordinal)
-            .Where(group => group.Count() == 1)
-            .Select(group => group.Single())
-            .ToArray();
-
-        var tools = directNames
-            .Select(t => PublicTool(t.PublicDescriptor, t.PublicName, t.Description, scoped))
-            .ToList();
-        tools.AddRange(DynamicAgentToolGateway.List(scoped, sessions));
-        tools.AddRange(McpIdentityTools.List());
-
-        // Session/workspace lifecycle tools are host bookkeeping and bypass administrator publication aliases.
+        // Session/workspace lifecycle tools bypass administrator aliases.
         if (scoped)
-            tools.AddRange(capabilities.Values
-                .Where(t => AgentSessionRules.IsTool(t.Id) && t.Id != "session.close")
-                .Select(t => PublicTool(t, t.Id.Replace(".", "__", StringComparison.Ordinal), t.Description, true)));
+        {
+            var lifecycle = byDevice.Where(catalog => catalog.Any(t => t.Descriptor.Id == "session.open"))
+                .SelectMany(catalog => catalog.Where(t => AgentSessionRules.IsTool(t.Descriptor.Id) && t.Descriptor.Id != "session.close"));
+            foreach (var group in lifecycle.GroupBy(t => t.Descriptor.Id, StringComparer.Ordinal))
+            {
+                var tool = group.First().Descriptor;
+                tools.Add(PublicTool(tool, tool.Id.Replace(".", "__", StringComparison.Ordinal), tool.Description, true, allDevices));
+            }
+        }
 
-        if (tasks.SupportsTasks(user.Id, device.Id))
+        if (grant.Devices.Any(device => tasks.SupportsTasks(grant.User.Id, device.Id)))
         {
             foreach (var tool in AgentTaskMcpTools.List())
             {
-                if (scoped) tool.InputSchema = sessions.AugmentSchema(tool.InputSchema, required: false);
+                if (scoped || allDevices) tool.InputSchema = sessions.AugmentSchema(tool.InputSchema, required: false, allDevices);
                 tools.Add(tool);
             }
         }
 
-        return new ListToolsResult
-        {
-            Tools = tools.OrderBy(t => t.Name, StringComparer.Ordinal).ToList()
-        };
+        return new ListToolsResult { Tools = tools.OrderBy(t => t.Name, StringComparer.Ordinal).ToList() };
     }
 
-    private Tool PublicTool(ToolDescriptor descriptor, string name, string description, bool scoped)
+    private static IReadOnlyDictionary<string, ResolvedDeviceTool> DirectTools(
+        IEnumerable<IReadOnlyList<ResolvedDeviceTool>> catalogs, bool allDevices)
+    {
+        // If a public alias has an ambiguous or conflicting definition across PCs, the client
+        // must use per-device search and canonical tool_call, even with a stale cached tools/list.
+        var direct = new Dictionary<string, ResolvedDeviceTool>(StringComparer.Ordinal);
+        var candidates = catalogs.SelectMany(catalog => catalog.Where(IsDirectVisible)
+            .GroupBy(t => t.PublicName, StringComparer.Ordinal));
+        foreach (var group in candidates.GroupBy(local => local.Key, StringComparer.Ordinal))
+        {
+            if (group.Any(local => local.Count() != 1)) continue;
+            var definitions = group.Select(local => local.Single()).ToArray();
+            var first = definitions[0];
+            if (allDevices && (UsesReservedMetadata(first.Descriptor) || definitions.Skip(1).Any(t => !Compatible(first, t)))) continue;
+            direct.Add(group.Key, first);
+        }
+        return direct;
+    }
+
+    private static bool UsesReservedMetadata(ToolDescriptor tool) =>
+        tool.InputSchema.TryGetProperty("properties", out var props) && props.TryGetProperty("_jarvis", out _);
+
+    private static bool Compatible(ResolvedDeviceTool left, ResolvedDeviceTool right) =>
+        left.Descriptor.Id == right.Descriptor.Id && left.Descriptor.ReadOnly == right.Descriptor.ReadOnly &&
+        left.Descriptor.Sensitive == right.Descriptor.Sensitive && left.Description == right.Description &&
+        JsonElement.DeepEquals(left.Descriptor.InputSchema, right.Descriptor.InputSchema);
+
+    private Tool PublicTool(ToolDescriptor descriptor, string name, string description, bool scoped, bool allDevices)
     {
         var requiresSession = scoped && descriptor.Id != "session.open" && AgentSessionRules.IsTool(descriptor.Id);
         var contextHint = !scoped || descriptor.Id == "session.open" ? "" : requiresSession
@@ -80,7 +104,7 @@ public sealed class McpGateway(
             Name = name,
             Title = title,
             Description = description + contextHint,
-            InputSchema = scoped ? sessions.AugmentSchema(descriptor.InputSchema, requiresSession) : descriptor.InputSchema,
+            InputSchema = scoped || allDevices ? sessions.AugmentSchema(descriptor.InputSchema, requiresSession, allDevices) : descriptor.InputSchema,
             OutputSchema = McpOutputSchemas.ToolReply,
             Annotations = new ToolAnnotations
             {
@@ -94,36 +118,74 @@ public sealed class McpGateway(
 
     public async Task<CallToolResult> CallAsync(CallToolRequestParams request, CancellationToken ct)
     {
-        var (user, device) = await CurrentAccess.RequireMcpAsync(Http, db, ct);
-        // Gateway-owned identity must work before Agent discovery and session extraction, including
-        // at connection time with a paused/offline Agent. Only the validated OAuth binding is used.
+        var grant = await CurrentAccess.RequireMcpGrantAsync(Http, db, ct);
+        var user = grant.User;
         if (ConnectionIdentityToolNames.IsReserved(request.Name))
         {
-            if (request.Arguments is { Count: > 0 })
-            {
-                await audit.WriteAsync(new()
-                {
-                    UserId = user.Id, DeviceId = device.Id, Action = "tool." + request.Name,
-                    Outcome = "rejected:INVALID_ARGUMENTS", CorrelationId = Guid.NewGuid().ToString("N")
-                }, ct);
-                return McpIdentityTools.InvalidArguments();
-            }
-            var identity = await identityService.ReadAsync(user.Id, device.Id, ct);
+            var invalid = request.Arguments is { Count: > 0 };
             await audit.WriteAsync(new()
             {
-                UserId = user.Id, DeviceId = device.Id, Action = "tool." + request.Name,
-                Outcome = "completed", CorrelationId = Guid.NewGuid().ToString("N")
+                UserId = user.Id, DeviceId = grant.AllDevices ? null : grant.Devices.Single().Id, Action = "tool." + request.Name,
+                Outcome = invalid ? "rejected:INVALID_ARGUMENTS" : "completed", CorrelationId = Guid.NewGuid().ToString("N")
             }, ct);
-            return McpIdentityTools.Result(request.Name, identity);
+            if (invalid) return McpIdentityTools.InvalidArguments();
+            if (grant.AllDevices || request.Name == ConnectionIdentityToolNames.ListDevices)
+            {
+                var devices = grant.Devices.Select(d => new RoutableDevice(d.Id, d.Name, router.IsOnline(user.Id, d.Id))).ToList();
+                return request.Name == ConnectionIdentityToolNames.ListDevices ? McpIdentityTools.Devices(devices) :
+                    McpIdentityTools.AccountIdentity(request.Name, user, devices, identityService.Server);
+            }
+            return McpIdentityTools.Result(request.Name, await identityService.ReadAsync(user.Id, grant.Devices.Single().Id, ct));
         }
-        var resolved = await deviceTools.ResolveAsync(user.Id, device.Id, ct);
-        var capabilities = resolved.ToDictionary(t => t.Descriptor.Id, t => t.Descriptor, StringComparer.Ordinal);
-        var scoped = capabilities.ContainsKey("session.open");
         var arguments = JsonSerializer.SerializeToElement(
             request.Arguments ?? new Dictionary<string, JsonElement>(), WireJson.Options);
         if (arguments.GetRawText().Length > 262144)
             return Error("Tool arguments exceed 256 KiB.", request.Name);
 
+        ExtractedMcpSession? targetContext = null;
+        CurrentAccess.DeviceIdentity device;
+        try
+        {
+            if (grant.AllDevices)
+            {
+                targetContext = sessions.Extract(arguments, selectDevice: true);
+                var boundId = targetContext.SessionHandle is null ? null : sessions.DeviceFromHandle(user.Id, targetContext.SessionHandle);
+                device = SelectTarget(grant.Devices, targetContext.Device, boundId);
+            }
+            else
+            {
+                if (arguments.TryGetProperty("_jarvis", out var metadata) && metadata.ValueKind == JsonValueKind.Object &&
+                    metadata.TryGetProperty("device", out _))
+                    throw new AgentRequestException("DEVICE_BOUND", "This OAuth connection is bound to one computer. Authorize all devices to use _jarvis.device.");
+                device = grant.Devices.Single();
+            }
+        }
+        catch (AgentRequestException ex)
+        {
+            await audit.WriteAsync(new() { UserId = user.Id, Action = "tool." + request.Name,
+                Outcome = "rejected:" + ex.Code, CorrelationId = Guid.NewGuid().ToString("N") }, ct);
+            return Error(ex.Message, request.Name, ex.Code);
+        }
+        IReadOnlyDictionary<string, ResolvedDeviceTool>? accountDirect = null;
+        IReadOnlyList<ResolvedDeviceTool> resolved;
+        if (grant.AllDevices && !AgentSessionRules.IsPublicTool(request.Name) && !RemoteTaskRules.IsReservedName(request.Name)
+            && !DynamicAgentToolGateway.IsCall(request.Name))
+        {
+            var catalogs = await deviceTools.ResolveManyAsync(user.Id, grant.Devices.Select(d => d.Id).ToArray(), ct);
+            if (!catalogs.TryGetValue(device.Id, out var targetTools))
+                return Error("Selected device is no longer available.", request.Name);
+            resolved = targetTools;
+            accountDirect = DirectTools(catalogs.Values, allDevices: true);
+        }
+        else resolved = await deviceTools.ResolveAsync(user.Id, device.Id, ct);
+        var capabilities = resolved.ToDictionary(t => t.Descriptor.Id, t => t.Descriptor, StringComparer.Ordinal);
+        var scoped = capabilities.ContainsKey("session.open");
+        if (targetContext is not null)
+        {
+            arguments = targetContext.Arguments;
+            if (!scoped && targetContext.SessionHandle is not null)
+                return Error("This device no longer supports the bound application session.", request.Name);
+        }
         IssuedMcpSession? issued = null;
         string? handle = null;
         var forwarded = false;
@@ -135,7 +197,7 @@ public sealed class McpGateway(
         {
             if (scoped)
             {
-                var context = sessions.Extract(arguments);
+                var context = targetContext ?? sessions.Extract(arguments);
                 arguments = context.Arguments;
                 handle = context.SessionHandle;
                 if (request.Name == "session__open" && handle is null)
@@ -161,7 +223,7 @@ public sealed class McpGateway(
             {
                 if (!SchemaGuard.Matches(SchemaGuard.Compile(DynamicAgentToolGateway.SearchInputSchema), arguments))
                     return Error("Arguments do not match jarvis__tool_search schema.", request.Name);
-                return SearchTools(resolved, arguments);
+                return SearchTools(resolved, arguments, accountDirect);
             }
 
             if (DynamicAgentToolGateway.IsCall(request.Name))
@@ -236,6 +298,8 @@ public sealed class McpGateway(
                     return Error("Tool is hidden, unavailable or unknown. Use jarvis__tool_search to inspect the live selected-device catalog.");
                 if (matches.Length > 1)
                     return Error("Tool name is ambiguous. Use jarvis__tool_search and jarvis__tool_call with a canonical tool ID.");
+                if (accountDirect is not null && !accountDirect.ContainsKey(matches[0].PublicName))
+                    return Error("Direct tool definition differs across devices. Use jarvis__tool_search and jarvis__tool_call with the canonical ID.");
                 tool = matches[0].Descriptor;
             }
 
@@ -286,9 +350,29 @@ public sealed class McpGateway(
         }
     }
 
+    private static CurrentAccess.DeviceIdentity SelectTarget(
+        IReadOnlyList<CurrentAccess.DeviceIdentity> authorizedDevices, string? selector, string? boundId)
+    {
+        if (selector is null && boundId is null)
+            throw new AgentRequestException("DEVICE_REQUIRED", "Choose the user's PC from jarvis__list_devices and supply _jarvis.device or that PC's sessionHandle.");
+        var target = authorizedDevices.FirstOrDefault(d => string.Equals(d.Id, selector ?? boundId, StringComparison.OrdinalIgnoreCase));
+        if (target is null && selector is not null)
+        {
+            var named = authorizedDevices.Where(d => string.Equals(d.Name, selector, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (named.Length > 1)
+                throw new AgentRequestException("DEVICE_AMBIGUOUS", "Several authorized PCs have that name. Use the device ID from jarvis__list_devices.");
+            target = named.SingleOrDefault();
+        }
+        if (target is null)
+            throw new AgentRequestException("DEVICE_UNAVAILABLE", "Device is unavailable to this connection. Check jarvis__list_devices.");
+        if (boundId is not null && !string.Equals(target.Id, boundId, StringComparison.Ordinal))
+            throw new AgentRequestException("SESSION_INVALID", "This session handle belongs to another device. Open a session on the requested PC.");
+        return target;
+    }
+
     private static CallToolResult SearchTools(
         IReadOnlyList<ResolvedDeviceTool> resolved,
-        JsonElement arguments)
+        JsonElement arguments, IReadOnlyDictionary<string, ResolvedDeviceTool>? accountDirect)
     {
         var query = arguments.TryGetProperty("query", out var queryNode)
             ? queryNode.GetString()?.Trim()
@@ -324,7 +408,7 @@ public sealed class McpGateway(
                 readOnly = t.Descriptor.ReadOnly,
                 sensitive = t.Descriptor.Sensitive,
                 publicationMode = t.PublicationMode.ToString(),
-                direct = IsDirectVisible(t) && directCounts.TryGetValue(t.PublicName, out var count) && count == 1
+                direct = IsDirectVisible(t) && directCounts.TryGetValue(t.PublicName, out var count) && count == 1 && (accountDirect?.ContainsKey(t.PublicName) ?? true)
             })
             .ToArray();
 

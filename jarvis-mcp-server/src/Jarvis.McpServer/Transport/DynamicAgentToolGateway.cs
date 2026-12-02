@@ -31,18 +31,18 @@ internal static class DynamicAgentToolGateway
         additionalProperties = false
     });
 
-    public static IReadOnlyList<Tool> List(bool scoped, McpSessionContext sessions) =>
+    public static IReadOnlyList<Tool> List(bool scoped, McpSessionContext sessions, bool allDevices = false) =>
     [
         Create(
             DynamicAgentToolNames.Search,
             "Search the selected Jarvis Agent's live visible capability catalog by canonical ID, public name, category or description. Use this when a newly added Agent tool is not yet present as a direct MCP tool in the current chat.",
-            scoped ? sessions.AugmentSchema(SearchInputSchema, required: false) : SearchInputSchema,
+            scoped || allDevices ? sessions.AugmentSchema(SearchInputSchema, required: false, allDevices) : SearchInputSchema,
             McpOutputSchemas.DynamicToolSearch,
             readOnly: true),
         Create(
             DynamicAgentToolNames.Call,
             "Invoke a live visible Jarvis Agent capability by canonical tool ID. This is the permanent fallback for tools added after a chat started; local Arm, permission, approval, schema and execution-resource checks are unchanged.",
-            scoped ? sessions.AugmentSchema(CallInputSchema, required: false) : CallInputSchema,
+            scoped || allDevices ? sessions.AugmentSchema(CallInputSchema, required: false, allDevices) : CallInputSchema,
             McpOutputSchemas.ToolReply,
             readOnly: false)
     ];

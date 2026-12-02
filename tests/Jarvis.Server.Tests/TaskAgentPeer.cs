@@ -22,9 +22,7 @@ internal sealed class TaskAgentPeer : IAsyncDisposable
     public TestApproval Approval { get; } = new();
     public ToolPermissionPolicy Permissions { get; } = new();
     public ProcessToolSet Processes { get; } = new();
-    public string? StartedJobId;
-    public AgentExecutionContext? StartedJobContext;
-    private JsonElement? _lastJobSnapshot;
+    public volatile string? StartedJobId;
     private readonly CancellationTokenSource _stop = new();
     private Task _run = Task.CompletedTask;
     public static async Task<TaskAgentPeer> ConnectAsync(ServerFixture app, HttpClient admin,
@@ -91,26 +89,6 @@ internal sealed class TaskAgentPeer : IAsyncDisposable
             await Task.Delay(500, timeout.Token);
         }
     }
-    public async Task<JsonElement> JobAsync()
-    {
-        if (StartedJobId is null || !long.TryParse(StartedJobId, out var sessionId))
-            throw new InvalidOperationException("The fixture has not started an owned process.");
-        var reply = await Processes.Tools.Single(t => t.Descriptor.Id == "unified_exec.write_stdin").ExecuteAsync(
-            WireJson.Element(new { session_id = sessionId, chars = "", yield_time_ms = 50 }),
-            StartedJobContext ?? throw new InvalidOperationException("The fixture has not started an owned process."), CancellationToken.None);
-        if (reply.IsError && _lastJobSnapshot is { } cached) return cached;
-        Assert.False(reply.IsError, reply.Text);
-        using var json = JsonDocument.Parse(reply.Text);
-        var root = json.RootElement;
-        var snapshot = WireJson.Element(new
-        {
-            done = !root.TryGetProperty("session_id", out _),
-            output = root.TryGetProperty("output", out var output) ? output.GetString() ?? "" : "",
-            exitCode = root.TryGetProperty("exit_code", out var exit) ? exit.GetInt32() : (int?)null
-        });
-        _lastJobSnapshot = snapshot;
-        return snapshot;
-    }
     public async ValueTask DisposeAsync()
     {
         _stop.Cancel();
@@ -129,7 +107,6 @@ internal sealed class TaskAgentPeer : IAsyncDisposable
                 using var json = JsonDocument.Parse(reply.Text);
                 if (json.RootElement.TryGetProperty("session_id", out var session))
                 {
-                    peer.StartedJobContext = context;
                     peer.StartedJobId = session.GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
             }

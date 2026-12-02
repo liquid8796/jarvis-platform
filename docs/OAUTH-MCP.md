@@ -73,7 +73,7 @@ claude mcp add --transport http jarvis https://<origin>/mcp    # Claude Code
 ```
 
 In the GitHub Copilot app, choose Sign in on the server under Customize > Installed. In Claude Code, run
-`/mcp` or `claude mcp login jarvis`. Sign in to Jarvis in the browser and consent to one owned device.
+`/mcp` or `claude mcp login jarvis`. Sign in to Jarvis in the browser and choose which devices to authorize.
 
 1.0.114 also corrects protected-resource discovery. `authorization_servers` now holds the issuer exactly
 as the authorization server metadata publishes it, `https://<origin>/` with its trailing slash. It used to
@@ -84,6 +84,12 @@ The MCP TypeScript SDK 2.x, which current Claude Code versions use, rejected it 
 Protected-resource metadata also lists `offline_access` beside `mcp:tools`. A client that requests exactly
 the advertised resource scopes, as the MCP TypeScript SDK 1.x does, then receives a refresh token instead
 of having to sign in again each time the 10-minute access token expires.
+
+## Choosing a computer in ChatGPT
+
+1. Enroll each PC under the same Jarvis account and give it a distinct name. In each Agent’s **Connection center**, enter the matching Device ID and enrollment token, then choose **Save & connect**. Confirm both computers show **Online** in Jarvis Control. If an enrollment shows **Not connected yet**, check the credentials on that PC. Use **Devices → Manage → Rotate token** on that enrollment if its token is lost or expired.
+2. Reconnect the Jarvis connector and choose **All my enabled devices (current and future)** on the OAuth consent page. Existing single-device grants keep their original scope until the user explicitly authorizes the broader access. Refresh tool discovery if the client still shows a cached tool list.
+3. In one chat, ask “Dùng máy Liquid để liệt kê các file trong workspace”; in another, ask the same for Chubb. The client can call `jarvis__list_devices({})` to discover IDs, names and online status. For a multi-device grant it opens an application session with `session__open({"_jarvis":{"device":"Chubb"}})`. Later calls can use that chat’s `_jarvis.sessionHandle`. Duplicate names require a device ID. Each Agent applies its own local permissions and Arm/Pause state.
 
 ## Discovery and authorization
 
@@ -99,11 +105,11 @@ DCR allows only exact configured redirect URIs and code/refresh grants. The one 
 a native client's loopback callback, described above. Registered IDs remain stable for
 an exact callback set; changing a display name cannot create unlimited client IDs.
 Consent requires the web cookie, CSRF validation and an owned enabled device. PKCE S256, mcp:tools and
-the exact resource `https://<origin>/mcp` remain mandatory. Tokens are bound to the device/security stamp.
+the exact resource `https://<origin>/mcp` remain mandatory. Tokens preserve the consented device access and the account security stamp.
 Access lifetime is 10 minutes; refresh lifetime is seven days subject to rolling tokens and revocation.
 Neither query-string access tokens nor agent enrollment tokens authenticate MCP requests.
 
-Before scanning tools, connect the Agent and complete OAuth consent for the intended device. That selected device's live manifest is the discovery source: newly advertised capabilities default to **Auto** and do not require an Import/Enable pass. **Hidden** is the explicit deny state. Empty `tools/list` is not an OAuth client registration failure.
+Connect each Agent and complete OAuth consent for the intended device or all enabled devices. That selected device's live manifest is the discovery source: newly advertised capabilities default to **Auto** and do not require an Import/Enable pass. **Hidden** is the explicit deny state. Empty `tools/list` is not an OAuth client registration failure.
 
 Initialize-based clients advertise `tools.listChanged=true` and can refresh direct definitions when `notifications/tools/list_changed` arrives. Regardless of refresh support, the permanent `jarvis__tool_search` and `jarvis__tool_call` tools remain available so a session can discover and invoke capabilities added after it started. Server 1.0.90 also removes policy rows for capabilities no enrolled device advertises and blocks centrally retired IDs, so stale database metadata cannot keep an old direct or generic tool callable.
 

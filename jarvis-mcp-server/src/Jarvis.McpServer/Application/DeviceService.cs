@@ -35,6 +35,7 @@ public sealed class DeviceService(AppDbContext db, JarvisOptions options, IAgent
         await db.SaveChangesAsync(ct);
         if (!enabled) router.DisconnectDevice(id);
         await audit.WriteAsync(new() { UserId = owner, DeviceId = id, Action = "device.update", Outcome = enabled ? "enabled" : "disabled" }, ct);
+        await changeHub.NotifyDeviceAsync(owner, id, ct);
     }
     public async Task<EnrollmentResult> RotateAsync(string owner, string id, CancellationToken ct)
     {
@@ -50,6 +51,7 @@ public sealed class DeviceService(AppDbContext db, JarvisOptions options, IAgent
         db.Devices.Remove(await OwnedAsync(owner, id, ct)); await db.SaveChangesAsync(ct); router.DisconnectDevice(id);
         var reconciliation = await catalogReconciler.ReconcileAsync(ct);
         if (reconciliation.Changed) await changeHub.NotifyAllAsync(ct);
+        else await changeHub.NotifyDeviceAsync(owner, id, ct);
         await audit.WriteAsync(new() { UserId = owner, DeviceId = id, Action = "device.delete", Outcome = "deleted" }, ct);
     }
     public Task<Device> OwnedAsync(string owner, string id, CancellationToken ct) =>

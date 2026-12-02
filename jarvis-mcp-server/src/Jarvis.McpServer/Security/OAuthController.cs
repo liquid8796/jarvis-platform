@@ -18,6 +18,10 @@ namespace Jarvis.McpServer.Security;
 public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpenIddictApplicationManager clients,
     IAntiforgery antiforgery) : Controller
 {
+    private const string AllDevicesChoice = "@all";
+    private static readonly HashSet<string> LocalFormFields = new(StringComparer.OrdinalIgnoreCase)
+        { "decision", "deviceId", "__RequestVerificationToken" };
+
     [HttpGet("/connect/authorize")]
     public async Task<IActionResult> Consent(CancellationToken ct)
     {
@@ -26,7 +30,8 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
         if (User.Identity?.IsAuthenticated != true)
             return Redirect("/?returnUrl=" + Uri.EscapeDataString(Request.Path + Request.QueryString));
         var user = await CurrentAccess.RequireAsync(User, db, false, ct);
-        var devices = await db.Devices.AsNoTracking().Where(d => d.OwnerId == user.Id && d.Enabled).ToListAsync(ct);
+        var devices = await db.Devices.AsNoTracking().Where(d => d.OwnerId == user.Id && d.Enabled)
+            .OrderBy(d => d.Name).ThenBy(d => d.Id).Select(d => new { d.Id, d.Name }).ToListAsync(ct);
         var client = await clients.FindByClientIdAsync(request.ClientId!, ct);
         if (client is null) return BadRequest("Unknown OAuth client.");
         if (string.IsNullOrEmpty(request.RedirectUri) ||
@@ -39,13 +44,15 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
         string E(string? value) => HtmlEncoder.Default.Encode(value ?? "");
         var token = antiforgery.GetAndStoreTokens(HttpContext);
         var choices = string.Join("", devices.Select(d => $"<option value=\"{E(d.Id)}\">{E(d.Name)}</option>"));
+        if (devices.Count != 0)
+            choices += $"<option value=\"{AllDevicesChoice}\">All my enabled devices (current and future)</option>";
         var name = await clients.GetDisplayNameAsync(client, ct) ?? request.ClientId!;
         var badge = name.Length > 0 && char.IsLetterOrDigit(name[0]) ? char.ToUpperInvariant(name[0]).ToString() : "?";
         // OpenIddict extracts POST parameters from the form, not the action query string.
         // Preserve repeated values and HTML-encode both names and values. Local controls
         // are generated below and must never be supplied by the authorization query.
         var parameters = string.Join("", Request.Query
-            .Where(p => p.Key is not ("decision" or "deviceId" or "__RequestVerificationToken"))
+            .Where(p => !LocalFormFields.Contains(p.Key))
             .SelectMany(p => p.Value.Select(value =>
                 $"<input type=\"hidden\" name=\"{E(p.Key)}\" value=\"{E(value)}\">")));
         var html = $$"""
@@ -55,7 +62,7 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
         <body><main class="auth-shell"><section class="auth-card consent-card">
         <div class="consent-brand" aria-hidden="true"><div class="brand-orb">J</div><span class="consent-link"></span><div class="client-badge">{{E(badge)}}</div></div>
         <p class="eyebrow">SECURE CONNECTION</p>
-        <h1>Connect your workspace.</h1><p><strong>{{E(name)}}</strong> requests permission to call tools on one device.</p>
+        <h1>Connect your workspace.</h1><p>Choose the computers <strong>{{E(name)}}</strong> can use with your Jarvis account.</p>
         <ul class="consent-perms"><li>Read and edit files in your workspace</li><li>Run commands and processes</li><li>Control your browser and desktop apps</li></ul>
         <div class="notice">The agent still requires your local approval for sensitive actions.
         Never authorize a client you do not recognize.</div>
@@ -63,10 +70,11 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
         {{parameters}}
         <input type="hidden" name="__RequestVerificationToken" value="{{E(token.RequestToken)}}">
         <label>Allow access to<select name="deviceId" required>{{choices}}</select></label>
+        <p class="muted small">Choose one computer to limit this connection to it. Choosing all devices lets this client target any enabled computer on your account, including devices you enroll later.</p>
         {{(devices.Count == 0 ? "<p class=\"form-error\">No enabled device yet. Enroll a device in Jarvis Control first, then try again.</p>" : "")}}
-        <div class="button-row"><button name="decision" value="allow" class="primary" {{(devices.Count == 0 ? "disabled" : "")}}>Authorize selected device</button>
+        <div class="button-row"><button name="decision" value="allow" class="primary" {{(devices.Count == 0 ? "disabled" : "")}}>Authorize access</button>
         <button name="decision" value="deny" formnovalidate>Cancel</button></div></form>
-        <p class="muted small">Access tokens expire in 10 minutes. Disabling this device or account revokes access.</p></section></main></body></html>
+        <p class="muted small">Access tokens expire in 10 minutes. Disabling a device stops access to that computer. Disabling your account stops access to all devices.</p></section></main></body></html>
         """;
         Response.Headers.CacheControl = "no-store";
         return Content(html, "text/html");
@@ -78,10 +86,15 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
         if (decision != "allow") return Forbid(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         var user = await CurrentAccess.RequireAsync(User, db, false, ct);
         if (!ValidResource(request) || !request.GetScopes().Contains(CurrentAccess.Scope)) return BadRequest("Invalid resource/scope.");
-        if (!await db.Devices.AnyAsync(d => d.Id == deviceId && d.OwnerId == user.Id && d.Enabled, ct)) return BadRequest("Select your own enabled device.");
+        if (Request.Form["deviceId"].Count != 1 || Request.Form["decision"].Count != 1)
+            return BadRequest("Choose exactly one device access option.");
+        var allDevices = deviceId == AllDevicesChoice;
+        if (!await db.Devices.AnyAsync(d => d.OwnerId == user.Id && d.Enabled && (allDevices || d.Id == deviceId), ct))
+            return BadRequest("Select your own enabled device.");
         var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
         identity.SetClaim(Claims.Subject, user.Id);
-        identity.SetClaim(CurrentAccess.DeviceClaim, deviceId);
+        if (allDevices) identity.SetClaim(CurrentAccess.AllDevicesClaim, CurrentAccess.AllDevicesValue);
+        else identity.SetClaim(CurrentAccess.DeviceClaim, deviceId);
         identity.SetClaim(CurrentAccess.StampClaim, user.SecurityStamp);
         identity.SetScopes(request.GetScopes().Where(s => s is CurrentAccess.Scope or Scopes.OfflineAccess));
         identity.SetResources(options.Resource);
@@ -99,9 +112,10 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
         if (result.Principal is null) return Forbid(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         var id = result.Principal.GetClaim(Claims.Subject);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
-        var deviceId = result.Principal.GetClaim(CurrentAccess.DeviceClaim);
-        if (user?.Status != "active" || user.SecurityStamp != result.Principal.GetClaim(CurrentAccess.StampClaim) ||
-            !await db.Devices.AnyAsync(d => d.Id == deviceId && d.OwnerId == id && d.Enabled, ct))
+        var access = CurrentAccess.ReadDeviceAccess(result.Principal);
+        if (user?.Status != "active" || user.SecurityStamp is null || user.SecurityStamp != result.Principal.GetClaim(CurrentAccess.StampClaim) ||
+            access is null || (!access.Value.AllDevices &&
+            !await db.Devices.AnyAsync(d => d.Id == access.Value.BoundDeviceId && d.OwnerId == id && d.Enabled, ct)))
             return Forbid(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         return SignIn(result.Principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }

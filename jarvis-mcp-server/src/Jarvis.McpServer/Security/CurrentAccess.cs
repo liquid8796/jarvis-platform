@@ -8,6 +8,8 @@ namespace Jarvis.McpServer.Security;
 public static class CurrentAccess
 {
     public const string DeviceClaim = "jarvis_device";
+    public const string AllDevicesClaim = "jarvis_devices_access";
+    public const string AllDevicesValue = "all_enabled";
     public const string StampClaim = "jarvis_stamp";
     public const string Scope = "mcp:tools";
     public static string UserId(ClaimsPrincipal user) => user.FindFirstValue(OpenIddictConstants.Claims.Subject)
@@ -21,15 +23,35 @@ public static class CurrentAccess
         if (cookieStamp is not null && cookieStamp != user.SecurityStamp) throw new UnauthorizedAccessException("Web session revoked.");
         return user;
     }
-    public static async Task<(AppUser User, DeviceIdentity Device)> RequireMcpAsync(HttpContext http, AppDbContext db, CancellationToken ct)
+    public sealed record DeviceIdentity(string Id, string Name);
+    public sealed record McpGrant(AppUser User, bool AllDevices, IReadOnlyList<DeviceIdentity> Devices);
+
+    // A missing single-device claim is not an account grant. Only the explicit opt-in claim grants that access.
+    internal static (bool AllDevices, string? BoundDeviceId)? ReadDeviceAccess(ClaimsPrincipal principal)
+    {
+        var ids = principal.FindAll(DeviceClaim).Select(c => c.Value).ToArray();
+        var modes = principal.FindAll(AllDevicesClaim).Select(c => c.Value).ToArray();
+        return (ids, modes) switch
+        {
+            ([], [AllDevicesValue]) => (true, null),
+            ([var id], []) when !string.IsNullOrWhiteSpace(id) => (false, id),
+            _ => null
+        };
+    }
+
+    public static async Task<McpGrant> RequireMcpGrantAsync(HttpContext http, AppDbContext db, CancellationToken ct)
     {
         var user = await RequireAsync(http.User, db, false, ct);
-        if (!http.User.HasScope(Scope) || http.User.FindFirstValue(StampClaim) != user.SecurityStamp)
+        if (!http.User.HasScope(Scope) || user.SecurityStamp is null || http.User.FindFirstValue(StampClaim) != user.SecurityStamp)
             throw new UnauthorizedAccessException("MCP grant revoked.");
-        var id = http.User.FindFirstValue(DeviceClaim);
-        if (id is null || !await db.Devices.AnyAsync(d => d.Id == id && d.OwnerId == user.Id && d.Enabled, ct))
+        var access = ReadDeviceAccess(http.User) ?? throw new UnauthorizedAccessException("Invalid device authorization.");
+        var query = db.Devices.AsNoTracking().Where(d => d.OwnerId == user.Id && d.Enabled);
+        if (!access.AllDevices) query = query.Where(d => d.Id == access.BoundDeviceId);
+        var devices = await query.OrderBy(d => d.Name).ThenBy(d => d.Id)
+            .Select(d => new DeviceIdentity(d.Id, d.Name)).ToListAsync(ct);
+        if (!access.AllDevices && devices.Count != 1)
             throw new UnauthorizedAccessException("Selected device is not available to this user.");
-        return (user, new DeviceIdentity(id));
+        return new(user, access.AllDevices, devices);
     }
-    public sealed record DeviceIdentity(string Id);
+
 }

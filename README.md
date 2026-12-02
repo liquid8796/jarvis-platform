@@ -1,4 +1,6 @@
-# Jarvis Control - 1.0.116
+# Jarvis Control - 1.0.117
+
+**Dùng nhiều PC trong ChatGPT.** Enroll từng PC trong cùng tài khoản Jarvis rồi kết nối từng Agent bằng đúng Device ID và token của máy đó. Kết nối lại OAuth trong ChatGPT và chọn **All my enabled devices (current and future)**. Trong hai chat riêng, bạn có thể yêu cầu “Dùng máy Liquid” và “Dùng máy Chubb”. Xem [hướng dẫn chọn thiết bị](docs/OAUTH-MCP.md#choosing-a-computer-in-chatgpt).
 
 ## Synchronized permanent session deletion (1.0.103)
 
@@ -193,7 +195,7 @@ CLI:
 
 ## Kết nối ChatGPT
 
-Production endpoint: `https://<your-domain>/mcp`. Đăng ký kết nối MCP với OAuth trong client được cấp quyền. Cấu hình **đúng callback URL mà client cung cấp** vào `Jarvis:OAuthRedirectUris`; không dùng wildcard. Discovery/DCR/code+PKCE/refresh được triển khai bằng OpenIddict. Consent chọn một device thuộc user hiện tại. Gói này chưa được thử trong một phiên ChatGPT thực.
+Production endpoint: `https://<your-domain>/mcp`. Đăng ký kết nối MCP với OAuth trong client được cấp quyền. Cấu hình **đúng callback URL mà client cung cấp** vào `Jarvis:OAuthRedirectUris`; không dùng wildcard. Discovery/DCR/code+PKCE/refresh được triển khai bằng OpenIddict. Consent cho phép chọn một máy hoặc tất cả thiết bị được bật của tài khoản. Gói này chưa được thử trong một phiên ChatGPT thực.
 
 **GitHub Copilot và Claude Code (1.0.114):** hai client này nhận callback trên một cổng loopback do chúng tự chọn lúc đăng nhập. Thêm `http://127.0.0.1/` (GitHub Copilot) và `http://localhost/callback` (Claude Code) vào `Jarvis:OAuthRedirectUris`. Mục loopback không ghi cổng được chấp nhận trên mọi cổng (RFC 8252 §7.3); scheme, host và path vẫn phải khớp chính xác.
 

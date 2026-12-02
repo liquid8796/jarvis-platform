@@ -191,7 +191,7 @@ public sealed partial class OAuthFlowTests
             ["client_id"] = clientId, ["redirect_uri"] = callback, ["response_type"] = "code",
             ["scope"] = advertisedScopes, ["resource"] = Resource, ["state"] = "fixture-state&<quoted>\"",
             ["code_challenge"] = challenge, ["code_challenge_method"] = "S256",
-            ["deviceId"] = "must-not-be-copied", ["decision"] = "must-not-be-copied"
+            ["DEVICEID"] = "@all", ["Decision"] = "must-not-be-copied"
         });
         using var consentResponse = await admin.GetAsync(url);
         consentResponse.EnsureSuccessStatusCode();
@@ -213,8 +213,8 @@ public sealed partial class OAuthFlowTests
         Assert.True(action.Success);
         var form = Regex.Matches(html, "<input type=\"hidden\" name=\"([^\"]+)\" value=\"([^\"]*)\">")
             .ToDictionary(m => WebUtility.HtmlDecode(m.Groups[1].Value), m => WebUtility.HtmlDecode(m.Groups[2].Value));
-        Assert.False(form.ContainsKey("deviceId"));
-        Assert.False(form.ContainsKey("decision"));
+        Assert.DoesNotContain(form.Keys, k => k.Equals("deviceId", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(form.Keys, k => k.Equals("decision", StringComparison.OrdinalIgnoreCase));
         Assert.True(form.ContainsKey("__RequestVerificationToken"));
         // Simulate the browser's actual form submission, not a hand-built OAuth request.
         // Do not let the API CSRF header mask a missing hidden token regression.

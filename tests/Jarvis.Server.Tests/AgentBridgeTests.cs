@@ -8,6 +8,35 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jarvis.Server.Tests;
 public sealed class AgentBridgeTests
 {
+    [Fact]
+    public async Task Duplicate_enrollment_does_not_evict_the_connected_computer()
+    {
+        using var app = new ServerFixture();
+        using var admin = await app.Admin();
+        var enrollment = await (await admin.PostAsJsonAsync("/api/devices", new { name = "Liquid" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var client = app.Server.CreateWebSocketClient();
+        client.ConfigureRequest = req => req.Headers.Authorization = "Bearer " + enrollment.GetProperty("token").GetString();
+        var uri = new Uri("wss://localhost/agent/connect");
+        using var first = await client.ConnectAsync(uri, timeout.Token);
+        using var duplicate = await client.ConnectAsync(uri, timeout.Token);
+        var original = new WireSocket(first);
+        var competing = new WireSocket(duplicate);
+        var tool = new ToolDescriptor("test.echo", "test__echo", "test", "fixture", WireJson.Element(new { type = "object" }), true);
+        var hello = new WireMessage("hello")
+        {
+            Hello = new(enrollment.GetProperty("deviceId").GetString()!, "1.0.113", "Windows", "test", [tool])
+        };
+        await original.SendAsync(hello, timeout.Token);
+        Assert.Equal("welcome", (await original.ReceiveAsync(timeout.Token))?.Type);
+        await competing.SendAsync(hello, timeout.Token);
+        Assert.Null(await competing.ReceiveAsync(timeout.Token));
+        Assert.Equal(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, duplicate.CloseStatus);
+        await original.SendAsync(new("ping") { Timestamp = 123 }, timeout.Token);
+        Assert.Equal("pong", (await original.ReceiveAsync(timeout.Token))?.Type);
+    }
+
     [Fact] public async Task Authorized_websocket_round_trips_tool_call_and_rejects_other_owner()
     {
         using var app=new ServerFixture();using var admin=await app.Admin();

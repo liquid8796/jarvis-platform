@@ -26,18 +26,27 @@ public sealed class DeviceToolCatalog(AppDbContext db)
     public async Task<IReadOnlyList<ResolvedDeviceTool>> ResolveAsync(
         string ownerId, string deviceId, CancellationToken ct)
     {
-        var json = await db.Devices.AsNoTracking()
-            .Where(d => d.OwnerId == ownerId && d.Id == deviceId)
-            .Select(d => d.CapabilitiesJson)
-            .SingleAsync(ct);
+        var catalog = await ResolveManyAsync(ownerId, [deviceId], ct);
+        return catalog.TryGetValue(deviceId, out var resolved)
+            ? resolved : throw new InvalidOperationException("Selected device is no longer available.");
+    }
 
-        var descriptors = AgentToolCatalogRules.Installed([json]);
-
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<ResolvedDeviceTool>>> ResolveManyAsync(
+        string ownerId, IReadOnlyList<string> deviceIds, CancellationToken ct)
+    {
+        var ids = deviceIds.ToArray();
+        var devices = await db.Devices.AsNoTracking()
+            .Where(d => d.OwnerId == ownerId && ids.Contains(d.Id) && d.Enabled)
+            .Select(d => new { d.Id, d.CapabilitiesJson }).ToListAsync(ct);
         var entries = await db.Tools.AsNoTracking().OrderBy(t => t.Id).ToListAsync(ct);
-        var policies = entries
-            .GroupBy(t => t.AgentToolId, StringComparer.Ordinal)
+        var policies = entries.GroupBy(t => t.AgentToolId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        return devices.ToDictionary(d => d.Id, d => ApplyPolicies(d.CapabilitiesJson, policies), StringComparer.Ordinal);
+    }
 
+    private static IReadOnlyList<ResolvedDeviceTool> ApplyPolicies(string json, IReadOnlyDictionary<string, ToolEntry> policies)
+    {
+        var descriptors = AgentToolCatalogRules.Installed([json]);
         return descriptors.Select(descriptor =>
         {
             policies.TryGetValue(descriptor.Id, out var policy);
