@@ -22,7 +22,7 @@ foreach($name in 'server.private.json','Signing.pfx','Encryption.pfx'){if(-not(T
 $version=(Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid VERSION.'}
 $release=$version+'-'+[DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
-$stage=".cache/jarvis-deploy/$release"
+$stage=".cache/jarvis-deploy/$release-$([Guid]::NewGuid().ToString('N'))"
 & ssh @ssh $target "umask 077; mkdir -p '$stage' .config/jarvis-mcp-server; test ! -e .config/jarvis-mcp-server/server.private.json"
 $firstConfig=($LASTEXITCODE -eq 0)
 if($firstConfig){
@@ -32,10 +32,12 @@ if($firstConfig){
  & ssh @ssh $target 'chmod 600 .config/jarvis-mcp-server/server.private.json .config/jarvis-mcp-server/Signing.pfx .config/jarvis-mcp-server/Encryption.pfx'
  if($LASTEXITCODE -ne 0){throw 'Could not restrict secret permissions.'}
 }
-foreach($name in 'preflight.sh','install-release.sh','jarvis-mcp-server.service'){
+foreach($name in 'preflight.sh','install-release.sh','prune-releases.py','jarvis-mcp-server.service'){
  & scp @scp "$root/deploy/$name" "${target}:${stage}/$name";if($LASTEXITCODE -ne 0){throw 'Deployment script upload failed.'}
 }
 & scp @scp $Archive "${target}:${stage}/server.tar.gz";if($LASTEXITCODE -ne 0){throw 'Release upload failed.'}
 $hash=(Get-FileHash $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
 & ssh @ssh $target "bash '$stage/install-release.sh' '$stage/server.tar.gz' '$hash' '$release'"
 if($LASTEXITCODE -ne 0){throw 'Installation or health check failed. Review the Jarvis user-service journal.'}
+& ssh @ssh $target "rm -f -- '$stage/server.tar.gz'"
+if($LASTEXITCODE -ne 0){Write-Warning 'Jarvis is healthy, but the uploaded release archive could not be removed.'}

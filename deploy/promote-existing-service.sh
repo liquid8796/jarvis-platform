@@ -7,12 +7,21 @@ archive=${1:?server archive required}; expected=${2:?SHA256 required}; version=$
 service=jarvis-mcp-server
 base=/opt/jarvis-mcp-server
 drop=/etc/systemd/system/$service.service.d/20-jarvis-release.conf
+script_dir=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")" && pwd)
+retention="$script_dir/prune-releases.py"
+[[ -f "$retention" ]] || { echo 'Keep prune-releases.py beside the promotion script.' >&2; exit 1; }
 sudo -n true
+exec 9>"$base/.deploy.lock"
+flock -n 9 || { echo 'Another Jarvis MCP promotion is in progress.' >&2; exit 1; }
 systemctl is-active --quiet "$service"
+previous_pid=$(systemctl show --property=MainPID --value "$service")
+previous_exe=$(sudo readlink -e -- "/proc/$previous_pid/exe")
+previous=$(dirname -- "$previous_exe")
 printf '%s  %s\n' "$expected" "$archive" | sha256sum --check --status
 stamp=$(date -u +%Y%m%d%H%M%S)
 release="$base/releases/$version-$stamp"
 backup="$base/backups/$stamp"
+[[ ! -e "$release" && ! -L "$release" && ! -e "$backup" && ! -L "$backup" ]]
 # The archive is produced by Build.ps1; reject absolute paths and traversal.
 if tar -tzf "$archive" | grep -E '(^/|(^|/)\.\.(/|$))' >/dev/null; then exit 2; fi
 sudo install -d -m 0755 "$release" "$backup" "$(dirname "$drop")"
@@ -53,5 +62,10 @@ done
 [[ "$healthy" == 1 ]]
 sleep 3
 systemctl is-active --quiet "$service"
+active_pid=$(systemctl show --property=MainPID --value "$service")
+[[ "$(sudo readlink -e -- "/proc/$active_pid/exe")" == "$release/jarvis-mcp-server" ]]
 trap - ERR
 printf 'Jarvis %s healthy; release=%s\n' "$version" "$release"
+if ! sudo python3 "$retention" "$base/releases" "$release" "$previous"; then
+  echo 'Jarvis promotion succeeded. Release retention needs attention.' >&2
+fi

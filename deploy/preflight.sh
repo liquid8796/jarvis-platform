@@ -2,7 +2,7 @@
 # Read-only inventory for THIS application; no sudo or shared-service changes.
 set -euo pipefail
 [[ "$(id -u)" != 0 ]] || { echo 'Deploy as a dedicated non-root account.' >&2; exit 1; }
-for command in python3 tar sha256sum systemctl ss curl; do command -v "$command" >/dev/null || { echo "Missing prerequisite: $command" >&2; exit 1; }; done
+for command in python3 tar sha256sum systemctl ss curl flock; do command -v "$command" >/dev/null || { echo "Missing prerequisite: $command" >&2; exit 1; }; done
 printf 'architecture=%s\nuser=%s\nhome=%s\n' "$(uname -m)" "$(id -un)" "$HOME"
 printf '\nCurrent listeners (read only):\n'; ss -ltn
 printf '\nMemory and space (read only):\n'; free -h; df -h "$HOME"

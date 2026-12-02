@@ -1,4 +1,4 @@
-# Jarvis Control - 1.0.115
+# Jarvis Control - 1.0.116
 
 ## Synchronized permanent session deletion (1.0.103)
 

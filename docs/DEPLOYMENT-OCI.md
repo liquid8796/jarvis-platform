@@ -45,6 +45,10 @@ The application trusts forwarded headers from loopback by default. A proxy in an
 
 ## Backup, rollback and cleanup
 
+On the existing `jarvis01` system service, use `sudo` only as needed for installation of the deployment files. Run `jarvis-mcp-promote <archive> <sha256> <version>` as the deployment account. This command is the installed `deploy/promote-existing-service.sh` with `deploy/prune-releases.py` beside it. When staging the scripts yourself, upload both files to the same directory. The repository's `Deploy-Oci.ps1` sends the same cleanup helper for its separate user-service workflow.
+
+Both workflows serialize deployments. After the new process is running and its health check passes, they keep the running release and its immediate predecessor. Cleanup targets only recognized, complete release directories. The application data, certificate storage and backup directories are outside that scope. If the predecessor cannot be verified, cleanup reports a warning and the successful deployment stays active.
+
 Back up SQLite with a consistent SQLite backup operation or stop **only** this user service before copying its DB/WAL/key data. Back up OAuth PFX + configuration + Data Protection keys encrypted together. Do not copy only `jarvis.db` while active WAL transactions exist. Keep at least the previous verified release. After first successful admin creation, remove Bootstrap from the private configuration and retain only approved credentials in your password manager.
 
 For a 1.0.103 promotion, verify the backup with `PRAGMA quick_check`, record the current `SchemaInfo.Version`, then confirm the restarted service reports version 1.0.103 and schema version 3. Verify `ApplicationSessionTombstones` exists before testing deletion synchronization. An older application binary may not understand a newer schema even though the migration is additive; use the reviewed release/backup rollback plan rather than deleting or editing migration rows manually.

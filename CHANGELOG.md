@@ -1,3 +1,7 @@
+## 1.0.116 - 2026-12-03
+
+- After a healthy OCI promotion, retain the running MCP release and the release that ran immediately before it. Serialize deployments and skip directories with live process references, mounted content, or an unrecognized layout. A cleanup failure leaves the healthy service running and logs a warning.
+
 ## 1.0.115 - 2026-12-01
 
 - Redesign the Jarvis Control web UI. It has a vivid violet–indigo–cyan theme, glass panels, color-coded metrics and tool categories, an onboarding checklist that ticks itself off from real data, relative times, and friendlier empty states, notices and toasts. Motion respects `prefers-reduced-motion`. The page still uses one same-origin stylesheet and script, so the strict CSP is unchanged; `theme.css` is merged into `styles.css` and a `favicon.svg` is added.
