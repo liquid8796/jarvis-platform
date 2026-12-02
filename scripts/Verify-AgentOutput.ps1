@@ -33,7 +33,9 @@ $missing = @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path 
 if ($unexpected.Count -gt 0 -or $missing.Count -gt 0) {
     throw "Invalid $Component output. Unexpected standalone files: $($unexpected -join ', '); missing dependencies: $($missing -join ', ')."
 }
-[pscustomobject]@{
+# An ordered hashtable rather than [pscustomobject] keeps the verifier usable under
+# PowerShell Constrained Language Mode on locked-down Windows build machines.
+[ordered]@{
     Component = $Component
     OutputDirectory = $directory
     StandaloneBaselineHost = 'Absent'

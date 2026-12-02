@@ -167,6 +167,8 @@ Script sẽ restore package theo các version đã pin nếu chưa có cache. `-
 
 Build thành công sẽ tạo `artifacts/agent/1.0.81/desktop/Jarvis.Agent.Desktop.exe`, `artifacts/agent/1.0.81/cli/jarvis-agent.exe`, ZIP agent và tar.gz self-contained server. Mỗi output Agent còn có `jarvis-browser-service.exe` ở root để dùng chung runtime/dependencies với Agent, còn native-messaging host nằm tại `browser/jarvis-browser-host.exe`; giữ cả thư mục output, không copy riêng executable. Từ 1.0.75, `dotnet build` trực tiếp `Jarvis.Agent.Desktop` hoặc `Jarvis.Agent.Cli` cũng tạo đúng layout browser companion này, không chỉ `scripts/Build.ps1`. WebView2 Runtime vẫn là điều kiện riêng cho visualize WPF.
 
+**Phân phối Agent cho máy khác:** chỉ dùng ZIP `artifacts/Jarvis-Agent-<version>-win-x64.zip` (hoặc thư mục `artifacts/agent/<version>/desktop`) do `scripts/Build.ps1 -Component Agent` tạo. Gói này là bản self-contained win-x64, đã kèm sẵn .NET 10 runtime và Windows Desktop runtime (WPF), nên máy đích không cần cài .NET và không cần Visual C++ Redistributable. Thư mục `bin` của `dotnet build` hay Visual Studio là bản framework-dependent, chỉ chạy được trên máy đã cài .NET 10 Desktop Runtime, nên đừng copy thư mục đó sang máy khác. Từ 1.0.118, `Build.ps1 -Component Agent` chạy được cả trên máy Windows khoá PowerShell ở Constrained Language Mode. Trên máy đó, bộ test có tiến trình PowerShell không chạy được, nên dùng thêm `-SkipTests` và chạy test riêng ở môi trường đầy đủ.
+
 ## Chạy local
 
 ```powershell

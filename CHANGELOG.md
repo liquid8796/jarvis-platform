@@ -3,6 +3,7 @@
 - Isolate work on the same PC by OAuth client and MCP session, including jobs and durable tasks invoked without an explicit chat handle on an initialized transport. New chat handles are bound to the issuing OAuth client.
 - Keep the shared Agent WebSocket responsive while tools execute or one caller cancels a pending request. A cancelled prompt cannot abort a frame already being written for the connection.
 - Let operators opt in to concurrent terminal commands in separate application sessions. Apply file patches under path-specific locks and allow compatible read-only Git queries to overlap.
+- `scripts/Verify-AgentOutput.ps1` returns an ordered hashtable instead of `[pscustomobject]`, so `Build.ps1 -Component Agent` packages on Windows machines that enforce PowerShell Constrained Language Mode. The Agent ZIP stays a self-contained win-x64 build that bundles the .NET 10 and Windows Desktop runtimes; target machines need no .NET installation.
 
 ## 1.0.117 - 2026-12-03
 
