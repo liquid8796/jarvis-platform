@@ -42,11 +42,13 @@ public sealed class ProcessTests
             var escapedPath = path.Replace("'", "''", StringComparison.Ordinal);
             var command = "$glyphs = -join @([char]0x2192, [char]0x2014, [char]0x00E9); " +
                 "Write-Output $glyphs; Set-Content -LiteralPath '" + escapedPath + "' -Value $glyphs";
-            var reply = await Exec(tools, Context("unicode"), command, yieldMs: 10_000, tty: false);
+            var context = Context("unicode");
+            var reply = await Exec(tools, context, command, yieldMs: 10_000, tty: false);
             Assert.False(reply.IsError, reply.Text);
-            using var result = JsonDocument.Parse(reply.Text);
-            Assert.Equal(0, result.RootElement.GetProperty("exit_code").GetInt32());
-            Assert.Contains("\u2192\u2014\u00e9", result.RootElement.GetProperty("output").GetString());
+            // The first stdout chunk can precede the file write and process exit.
+            var completed = await PollUntilDone(tools, context, initial: reply.Text);
+            Assert.Equal(0, completed.ExitCode);
+            Assert.Contains("\u2192\u2014\u00e9", completed.Output);
             Assert.Equal("\u2192\u2014\u00e9", (await File.ReadAllTextAsync(path)).TrimEnd('\r', '\n'));
         }
         finally
@@ -284,7 +286,7 @@ public sealed class ProcessTests
     }
 
     private static async Task<(string Output, int? ExitCode)> PollUntilDone(
-        ProcessToolSet tools, AgentExecutionContext context, long sessionId, string? initial = null)
+        ProcessToolSet tools, AgentExecutionContext context, long? sessionId = null, string? initial = null)
     {
         var output = new System.Text.StringBuilder();
         int? exitCode = null;
@@ -294,6 +296,7 @@ public sealed class ProcessTests
         {
             if (next is null)
             {
+                Assert.NotNull(sessionId);
                 var reply = await Tool(tools, "unified_exec.write_stdin").ExecuteAsync(
                     WireJson.Element(new { session_id = sessionId, chars = "", yield_time_ms = 100 }), context, timeout.Token);
                 Assert.False(reply.IsError, reply.Text);
@@ -302,7 +305,8 @@ public sealed class ProcessTests
             using var json = JsonDocument.Parse(next);
             output.Append(json.RootElement.GetProperty("output").GetString());
             if (json.RootElement.TryGetProperty("exit_code", out var exit)) exitCode = exit.GetInt32();
-            if (!json.RootElement.TryGetProperty("session_id", out _)) return (output.ToString(), exitCode);
+            if (!json.RootElement.TryGetProperty("session_id", out var running)) return (output.ToString(), exitCode);
+            sessionId = running.GetInt64();
             next = null;
         }
     }

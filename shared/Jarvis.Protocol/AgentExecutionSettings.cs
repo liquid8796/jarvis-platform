@@ -9,7 +9,12 @@ public sealed record AgentExecutionSettings
     public int MaxDurableTasks { get; init; } = 5;
     public int MaxQueuedCalls { get; init; } = 100;
     public int QueueTimeoutSeconds { get; init; } = 60;
+    // Local scheduling consent. Omit it from snapshots sent to the server, which only needs admission limits.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AllowParallelSessionShells { get; init; }
     public long Revision { get; init; } = 1;
+
+    public AgentExecutionSettings ForServer() => AllowParallelSessionShells ? this with { AllowParallelSessionShells = false } : this;
 
     public void Validate()
     {

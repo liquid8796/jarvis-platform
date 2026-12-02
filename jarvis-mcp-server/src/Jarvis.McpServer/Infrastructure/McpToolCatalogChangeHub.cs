@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using Jarvis.McpServer.Domain;
 using Jarvis.McpServer.Security;
+using Jarvis.McpServer.Transport;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -9,7 +11,7 @@ namespace Jarvis.McpServer.Infrastructure;
 /// Tracks only stateful MCP sessions so agent/admin catalog changes can request a tools/list refresh.
 /// Stateless MCP clients remain fully functional through the permanent dynamic gateway tools.
 /// </summary>
-public sealed class McpToolCatalogChangeHub
+public sealed class McpToolCatalogChangeHub(McpSessionContext sessions, ILogger<McpToolCatalogChangeHub> logger)
 {
     private sealed record Registration(string OwnerId, string? DeviceId, ModelContextProtocol.Server.McpServer Server);
     private readonly ConcurrentDictionary<string, Registration> _sessions = new(StringComparer.Ordinal);
@@ -26,7 +28,8 @@ public sealed class McpToolCatalogChangeHub
         }
 
         _sessions[key] = new(ownerId, access.Value.BoundDeviceId, server);
-        try { await server.RunAsync(ct); }
+        var router = http.RequestServices.GetRequiredService<IAgentRouter>();
+        try { await sessions.RunTransportAsync(server, router, logger, ct); }
         finally { _sessions.TryRemove(key, out _); }
     }
 

@@ -35,8 +35,8 @@ public sealed partial class WsAgentRouter(IDbContextFactory<AppDbContext> contex
         if (device is null || !await IsAuthorizedAsync(device.Id, device.OwnerId, hash, http.RequestAborted))
         { http.Response.StatusCode = 401; return; }
         using var socket = await http.WebSockets.AcceptWebSocketAsync();
-        var peer = new Peer(device.OwnerId, device.Id, hash, new WireSocket(socket));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
+        var peer = new Peer(device.OwnerId, device.Id, hash, new WireSocket(socket, stop.Token));
         try
         {
             using var handshake = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);

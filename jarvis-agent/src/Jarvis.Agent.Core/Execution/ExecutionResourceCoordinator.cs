@@ -14,6 +14,7 @@ public interface IExecutionResourceLease : IDisposable
 /// </summary>
 public sealed class ExecutionResourceCoordinator : IDisposable
 {
+    internal const int MaximumClaims = 32;
     private readonly object _sync = new();
     private readonly List<Held> _held = [];
     private readonly LinkedList<Waiter> _waiting = [];
@@ -35,7 +36,7 @@ public sealed class ExecutionResourceCoordinator : IDisposable
     public Task<IDisposable> AcquireAsync(string owner, IReadOnlyList<string> resources, bool exclusive, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(owner)) throw new ArgumentException("An execution owner is required.");
-        if (resources.Count > 32 || resources.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("At most 32 nonempty resource claims are allowed.");
+        if (resources.Count > MaximumClaims || resources.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException($"At most {MaximumClaims} nonempty resource claims are allowed.");
         var claims = resources.Select(Normalize).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
         lock (_sync)
         {
@@ -135,7 +136,7 @@ public sealed class ExecutionResourceCoordinator : IDisposable
         // exception. Never bypass foreground commands, mutations, or another owner.
         if (!exclusive && held.PrimaryReleased && held.Owner == owner &&
             resources.Length > 0 && resources.All(r => r.StartsWith("fs|", StringComparison.Ordinal)) &&
-            held.Exclusive && held.Resources.Length == 1 && held.Resources[0] == "*")
+            held.Exclusive && held.Resources.Length == 1 && IsBroadClaim(held.Resources[0]))
             return false;
         return Conflicts(held.Resources, held.Exclusive, resources, exclusive);
     }
@@ -148,13 +149,19 @@ public sealed class ExecutionResourceCoordinator : IDisposable
         return exclusive || earlier.Owner != owner || !earlier.Exclusive ||
             resources.Length == 0 || !resources.All(r => r.StartsWith("fs|", StringComparison.Ordinal)) ||
             !_held.Any(held => held.Owner == owner && held.PrimaryReleased && held.Exclusive &&
-                held.Resources.Length == 1 && held.Resources[0] == "*");
+                held.Resources.Length == 1 && IsBroadClaim(held.Resources[0]));
     }
+    private static bool IsSessionShell(string resource) => resource.StartsWith(ToolExecutionResources.SessionShellPrefix, StringComparison.Ordinal);
+    private static bool IsBroadClaim(string resource) => resource == "*" || IsSessionShell(resource);
+
     private static bool Overlaps(string a, string b)
     {
-        if (a == "*" || b == "*")
+        // Only two opted-in shells of distinct authenticated sessions may overlap. Each still
+        // excludes other machine resources (including unknown effects and managed writes).
+        if (IsSessionShell(a) && IsSessionShell(b)) return StringComparer.Ordinal.Equals(a, b);
+        if (IsBroadClaim(a) || IsBroadClaim(b))
         {
-            var other = a == "*" ? b : a;
+            var other = IsBroadClaim(a) ? b : a;
             return !other.StartsWith("job|", StringComparison.Ordinal) && !other.StartsWith("coordination|", StringComparison.Ordinal);
         }
         if (a.Equals(b, Comparison)) return true;

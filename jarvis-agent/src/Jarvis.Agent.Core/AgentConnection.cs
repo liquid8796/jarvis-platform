@@ -199,16 +199,16 @@ public sealed partial class AgentConnection : IAsyncDisposable
                 SetReachability(attempt == 0 ? "CONNECTING" : "RECONNECTING",
                     attempt == 0 ? "Connecting securely\u2026" : "Reconnecting; interrupted calls will not be replayed.", false);
                 using var socket = await _socketConnector(endpoint, token, stop.Token).ConfigureAwait(false);
-                var wire = _current = new WireSocket(socket);
-                var catalog = _registry.Snapshot;
                 using var session = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                var wire = _current = new WireSocket(socket, session.Token);
+                var catalog = _registry.Snapshot;
                 await wire.SendAsync(new WireMessage("hello")
                 {
                     Hello = new AgentHello(options.DeviceId,
                         Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown",
                         Environment.OSVersion.ToString(), Environment.MachineName, catalog.Descriptors)
                     { TaskProtocolVersion = RemoteTaskRules.ProtocolVersion, ProtocolVersion = AgentProtocolVersion.Current,
-                        Capabilities = AgentProtocolCapabilities.Agent, CatalogGeneration = catalog.Generation, CatalogDigest = catalog.Digest, ExecutionSettings = ExecutionSettings }
+                        Capabilities = AgentProtocolCapabilities.Agent, CatalogGeneration = catalog.Generation, CatalogDigest = catalog.Digest, ExecutionSettings = ExecutionSettings.ForServer() }
                 }, session.Token).ConfigureAwait(false);
                 using (var welcomeTimeout = CancellationTokenSource.CreateLinkedTokenSource(session.Token))
                 {
@@ -244,8 +244,7 @@ public sealed partial class AgentConnection : IAsyncDisposable
                             case "ping": await wire.SendAsync(new WireMessage("pong") { Timestamp = message.Timestamp }, session.Token); break;
                             case "cancel":
                                 if (message.Id is not null && _running.TryGetValue(message.Id, out var pending))
-                                    try { pending.Cancel(); } catch (ObjectDisposedException) { }
-                                _ = _lifecycle.NotifyAsync(new AgentLifecycleEvent(AgentLifecycleKind.Interrupt, message.ThreadId, message.TurnId, message.Id), CancellationToken.None);
+                                    Track(message.Id + "-cancel", InterruptCallAsync(pending, message));
                                 break;
                             case "call": Dispatch(wire, message, folders, session.Token); break;
                             case "task.request": DispatchTask(wire, message, session.Token); break;
@@ -276,6 +275,18 @@ public sealed partial class AgentConnection : IAsyncDisposable
             catch (OperationCanceledException) { break; }
         }
         SetReachability("DISCONNECTED", "Disconnected.", false);
+    }
+
+    private async Task InterruptCallAsync(CancellationTokenSource pending, WireMessage message)
+    {
+        // Mark this call cancelled immediately. A subprocess/plug-in may run slow cancellation
+        // callbacks, which must not hold the single receive loop for every other prompt.
+        try { await pending.CancelAsync().ConfigureAwait(false); }
+        catch (ObjectDisposedException) { return; }
+        catch (AggregateException) { Emit("tool", "A cancellation callback failed."); }
+        await Task.Run(() => _lifecycle.NotifyAsync(
+            new AgentLifecycleEvent(AgentLifecycleKind.Interrupt, message.ThreadId, message.TurnId, message.Id),
+            CancellationToken.None)).ConfigureAwait(false);
     }
     private async Task HeartbeatAsync(WireSocket wire, CancellationToken cancellationToken)
     {
@@ -327,8 +338,9 @@ public sealed partial class AgentConnection : IAsyncDisposable
             : CancellationTokenSource.CreateLinkedTokenSource(sessionToken, context.SessionCancellation);
         if (!_running.TryAdd(id, cts)) { cts.Dispose(); ReleaseAdmission(id); return; }
         _runningContexts[id] = context;
-        NotifySessionActivity();
-        Track(id, ExecuteAsync(wire, message, context, cts));
+        // A tool or local approval provider may block before returning its first incomplete Task.
+        // Keep heartbeats, cancellation and other chats moving on the receive loop.
+        Track(id, Task.Run(() => ExecuteAsync(wire, message, context, cts)));
     }
     private void Track(string id, Task task)
     {
@@ -341,6 +353,7 @@ public sealed partial class AgentConnection : IAsyncDisposable
         var id = call.Id!;
         try
         {
+            NotifySessionActivity();
             var remaining = (call.DeadlineUtc ?? DateTimeOffset.UtcNow).Subtract(DateTimeOffset.UtcNow);
             if (remaining <= TimeSpan.Zero || remaining > TimeSpan.FromMinutes(5))
                 throw new InvalidOperationException("Missing, expired or excessive deadline.");
@@ -425,7 +438,7 @@ public sealed partial class AgentConnection : IAsyncDisposable
                 {
                     if (!composite && !control)
                     {
-                        var claims = ToolExecutionResources.For(tool.Descriptor, arguments, context);
+                        var claims = ToolExecutionResources.For(tool.Descriptor, arguments, context, ExecutionSettings.AllowParallelSessionShells);
                         resources = await _resources.AcquireAsync(SchedulingKey(context), claims.Resources, claims.Exclusive, waiting.Token);
                         if (ToolExecutionResources.ReleaseCallLeaseOnCancellation(tool.Descriptor) && resources is IExecutionResourceLease acquired)
                             resources = CancellationBoundResourceLease.Bind(acquired, ct);
@@ -494,7 +507,7 @@ public sealed partial class AgentConnection : IAsyncDisposable
         }
         var stop = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
         if (!_running.TryAdd(message.Id, stop)) { stop.Dispose(); ReleaseAdmission(message.Id); return; }
-        Track(message.Id, HandleTaskAsync(wire, message, stop, sessionToken));
+        Track(message.Id, Task.Run(() => HandleTaskAsync(wire, message, stop, sessionToken)));
     }
     private async Task HandleTaskAsync(WireSocket wire, WireMessage message, CancellationTokenSource stop, CancellationToken sessionToken)
     {

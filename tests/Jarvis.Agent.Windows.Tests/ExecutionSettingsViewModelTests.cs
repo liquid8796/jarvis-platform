@@ -24,6 +24,26 @@ public sealed class ExecutionSettingsViewModelTests : IDisposable
         Assert.False(vm.SaveCommand.CanExecute(null));
     }
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Parallel_session_shells_require_local_save_and_do_not_change_server_limits(bool initiallyEnabled)
+    {
+        var store = new ExecutionSettingsStore(FilePath);
+        if (initiallyEnabled) store.Save(new AgentExecutionSettings { AllowParallelSessionShells = true }, 1);
+        AgentExecutionSettings? applied = null;
+        var vm = new ExecutionSettingsViewModel(store, saved => applied = saved);
+        Assert.Equal(initiallyEnabled, vm.AllowParallelSessionShells);
+        vm.AllowParallelSessionShells = !initiallyEnabled;
+        Assert.Null(applied);
+        Assert.Equal(initiallyEnabled, store.Load().AllowParallelSessionShells);
+        Assert.True(vm.SaveCommand.CanExecute(null));
+        vm.SaveCommand.Execute(null);
+        Assert.Equal(!initiallyEnabled, applied!.AllowParallelSessionShells);
+        Assert.Equal(!initiallyEnabled, new ExecutionSettingsViewModel(store).AllowParallelSessionShells);
+        Assert.False(WireJson.Element(applied.ForServer()).TryGetProperty("allowParallelSessionShells", out _));
+    }
+
+    [Theory]
     [InlineData("0")]
     [InlineData("-1")]
     [InlineData("abc")]

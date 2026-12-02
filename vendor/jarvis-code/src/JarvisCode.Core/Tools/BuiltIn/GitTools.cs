@@ -32,6 +32,7 @@ internal static class GitRunner
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
         startInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        startInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0"; // Concurrent status queries must not refresh the index on disk.
 
         using var process = new Process { StartInfo = startInfo };
         try

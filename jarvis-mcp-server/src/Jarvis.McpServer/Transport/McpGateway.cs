@@ -8,6 +8,8 @@ using Jarvis.McpServer.Security;
 using Jarvis.Protocol;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Protocol;
+using OpenIddict.Abstractions;
+using SdkServer = ModelContextProtocol.Server.McpServer;
 
 namespace Jarvis.McpServer.Transport;
 
@@ -116,10 +118,11 @@ public sealed class McpGateway(
         };
     }
 
-    public async Task<CallToolResult> CallAsync(CallToolRequestParams request, CancellationToken ct)
+    public async Task<CallToolResult> CallAsync(CallToolRequestParams request, CancellationToken ct, SdkServer? transport = null)
     {
         var grant = await CurrentAccess.RequireMcpGrantAsync(Http, db, ct);
         var user = grant.User;
+        var clientId = Http.User.GetClaim(OpenIddictConstants.Claims.ClientId) ?? Http.User.GetPresenters().SingleOrDefault();
         if (ConnectionIdentityToolNames.IsReserved(request.Name))
         {
             var invalid = request.Arguments is { Count: > 0 };
@@ -149,7 +152,7 @@ public sealed class McpGateway(
             if (grant.AllDevices)
             {
                 targetContext = sessions.Extract(arguments, selectDevice: true);
-                var boundId = targetContext.SessionHandle is null ? null : sessions.DeviceFromHandle(user.Id, targetContext.SessionHandle);
+                var boundId = targetContext.SessionHandle is null ? null : sessions.DeviceFromHandle(user.Id, targetContext.SessionHandle, clientId);
                 device = SelectTarget(grant.Devices, targetContext.Device, boundId);
             }
             else
@@ -189,9 +192,31 @@ public sealed class McpGateway(
         IssuedMcpSession? issued = null;
         string? handle = null;
         var forwarded = false;
-        var sessionId = scoped
-            ? AgentSessionRules.NewEphemeralExecutionId()
-            : "oauth:" + user.Id + ":" + device.Id;
+        string? sessionId = null;
+
+        async Task<string> ExecutionSessionAsync(ToolDescriptor? tool = null)
+        {
+            if (sessionId is not null) return sessionId;
+            // These built-ins neither allocate nor consume agent session state. Reads which
+            // record file observations or use a persistent browser/process are deliberately excluded.
+            if ((!scoped || transport?.SessionId is null) && tool is { ReadOnly: true, Sensitive: false,
+                    Id: "filesystem.list_directory" or "filesystem.Glob" or "filesystem.Grep" })
+                return AgentSessionRules.NewEphemeralExecutionId();
+            if (!scoped)
+                throw new AgentRequestException("AGENT_UPGRADE_REQUIRED", "This Agent does not advertise application sessions. Upgrade it before starting isolated work.");
+            var implicitId = await sessions.ForTransportAsync(transport, user.Id, device.Id, clientId, async id =>
+            {
+                await sessionDeletions.ThrowIfDeletedAsync(user.Id, device.Id, id, ct);
+                var result = await router.CallAsync(user.Id, device.Id, "session.open",
+                    WireJson.Element(new { label = "MCP connection" }), id, ct);
+                if (result.IsError) throw new InvalidOperationException(result.Text);
+                using var metadata = JsonDocument.Parse(result.Text);
+                if (!metadata.RootElement.TryGetProperty("sessionId", out var returned) || returned.GetString() != id)
+                    throw new InvalidOperationException("Agent returned a mismatched session identity.");
+            }, ct);
+            await sessionDeletions.ThrowIfDeletedAsync(user.Id, device.Id, implicitId, ct);
+            return implicitId;
+        }
 
         try
         {
@@ -202,13 +227,13 @@ public sealed class McpGateway(
                 handle = context.SessionHandle;
                 if (request.Name == "session__open" && handle is null)
                 {
-                    issued = sessions.Issue(user.Id, device.Id);
+                    issued = sessions.Issue(user.Id, device.Id, clientId);
                     sessionId = issued.SessionId;
                     handle = issued.SessionHandle;
                 }
                 else if (handle is not null)
                 {
-                    sessionId = sessions.Resolve(user.Id, device.Id, handle);
+                    sessionId = sessions.Resolve(user.Id, device.Id, handle, clientId);
                     await sessionDeletions.ThrowIfDeletedAsync(user.Id, device.Id, sessionId, ct);
                 }
                 else if (RequiresExplicitSession(request.Name))
@@ -216,8 +241,6 @@ public sealed class McpGateway(
                     sessionId = sessions.Resolve(user.Id, device.Id, null);
                 }
             }
-
-            var explicitSession = AgentSessionRules.IsSessionId(sessionId);
 
             if (DynamicAgentToolGateway.IsSearch(request.Name))
             {
@@ -245,14 +268,14 @@ public sealed class McpGateway(
 
                 forwarded = true;
                 return await DispatchAsync(
-                    user.Id, device.Id, request.Name, target.Descriptor.Id, nestedArguments, sessionId,
+                    user.Id, device.Id, request.Name, target.Descriptor.Id, nestedArguments, await ExecutionSessionAsync(target.Descriptor),
                     null, null, ct);
             }
 
             if (RemoteTaskRules.IsReservedName(request.Name))
             {
                 forwarded = true;
-                if (explicitSession && request.Name == "agent_task_tools")
+                if (sessionId is not null && request.Name == "agent_task_tools")
                 {
                     var check = await router.CallAsync(
                         user.Id, device.Id, "session.get", WireJson.Element(new { }), sessionId, ct);
@@ -265,7 +288,7 @@ public sealed class McpGateway(
                     Arguments = arguments.Deserialize<Dictionary<string, JsonElement>>(WireJson.Options)
                 };
                 return await AgentTaskMcpTools.CallAsync(
-                    tasks, user.Id, device.Id, clean, ct, explicitSession ? sessionId : null);
+                    tasks, user.Id, device.Id, clean, ct, request.Name == "agent_task_tools" ? sessionId : await ExecutionSessionAsync());
             }
 
             ToolDescriptor? tool;
@@ -316,7 +339,7 @@ public sealed class McpGateway(
 
             forwarded = true;
             return await DispatchAsync(
-                user.Id, device.Id, request.Name, toolId, arguments, sessionId,
+                user.Id, device.Id, request.Name, toolId, arguments, await ExecutionSessionAsync(tool),
                 request.Name == "session__open" ? handle : null, issued?.ExpiresAt, ct);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or UnauthorizedAccessException or IOException or

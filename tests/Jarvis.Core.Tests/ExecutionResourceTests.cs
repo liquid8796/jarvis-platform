@@ -137,6 +137,53 @@ public sealed class ExecutionResourceTests
     }
 
     [Fact]
+    public async Task Parallel_shells_share_only_with_another_opted_in_application_session()
+    {
+        var shell = new ToolDescriptor("unified_exec.exec_command", "exec_command", "shell", "", WireJson.Element(new { type = "object" }), false);
+        var args = WireJson.Element(new { });
+        var a = new AgentExecutionContext(Path.GetTempPath(), "A", AgentSessionRules.NewSessionId()) { OwnerId = "owner", AgentDeviceId = "device" };
+        var b = a with { SessionId = AgentSessionRules.NewSessionId(), CallId = "B" };
+        ToolResourceClaims Claims(AgentExecutionContext ctx, bool optIn) => ToolExecutionResources.For(shell, args, ctx, optIn);
+        var aClaims = Claims(a, true);
+        var bClaims = Claims(b, true);
+        using var coordinator = new ExecutionResourceCoordinator();
+        var first = (IExecutionResourceLease)await coordinator.AcquireAsync("A", aClaims.Resources, aClaims.Exclusive, default);
+        using var job = first.Retain();
+        first.Dispose();
+        using var second = await coordinator.AcquireAsync("B", bClaims.Resources, bClaims.Exclusive, default).WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Already running jobs keep their original policy until exit, even after a settings change.
+        using var stop = new CancellationTokenSource();
+        var blocked = new[]
+        {
+            coordinator.AcquireAsync("A", aClaims.Resources, true, stop.Token),
+            coordinator.AcquireAsync("C", Claims(b, false).Resources, true, stop.Token),
+            coordinator.AcquireAsync("C", Claims(b with { SessionId = AgentSessionRules.NewEphemeralExecutionId() }, true).Resources, true, stop.Token),
+            coordinator.AcquireAsync("A", ["fs|/shared/file"], true, stop.Token),
+            coordinator.AcquireAsync("B", ["desktop"], true, stop.Token)
+        };
+        Assert.All(blocked, t => Assert.False(t.IsCompleted));
+        stop.Cancel();
+        foreach (var task in blocked) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+    }
+
+    [Fact]
+    public async Task Structured_git_queries_share_the_repository_but_writes_still_wait()
+    {
+        var git = new ToolDescriptor("git.git_log", "git__git_log", "git", "", WireJson.Element(new { type = "object" }), true, true);
+        var context = new AgentExecutionContext(Path.GetTempPath(), "A", "s");
+        var query = ToolExecutionResources.For(git, WireJson.Element(new { }), context);
+        using var coordinator = new ExecutionResourceCoordinator();
+        using var first = await coordinator.AcquireAsync("A", query.Resources, query.Exclusive, default);
+        using var other = await coordinator.AcquireAsync("B", query.Resources, query.Exclusive, default).WaitAsync(TimeSpan.FromSeconds(2));
+        using var stop = new CancellationTokenSource();
+        var write = coordinator.AcquireAsync("B", ["fs|" + Path.Combine(context.Workspace, "example.txt")], true, stop.Token);
+        Assert.False(write.IsCompleted);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => write);
+    }
+
+    [Fact]
     public async Task Pending_same_session_write_behind_background_shell_does_not_starve_a_later_read()
     {
         using var coordinator = Create();

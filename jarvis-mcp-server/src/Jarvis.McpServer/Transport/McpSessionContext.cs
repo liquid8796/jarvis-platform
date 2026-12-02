@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Jarvis.McpServer.Domain;
 using Jarvis.Protocol;
 using Microsoft.AspNetCore.DataProtection;
+using SdkServer = ModelContextProtocol.Server.McpServer;
 
 namespace Jarvis.McpServer.Transport;
 
@@ -12,38 +15,116 @@ namespace Jarvis.McpServer.Transport;
 /// </summary>
 public sealed class McpSessionContext
 {
-    private const int CurrentClaimsVersion = 2;
+    private const int CurrentClaimsVersion = 3;
     private readonly IDataProtector _protector;
+    // The SDK can provide a different server wrapper per request on the same HTTP transport.
+    // Register and retire the SDK-issued ID with the lifetime of its actual transport loop.
+    private readonly ConcurrentDictionary<string, TransportSessions> _transports = new();
+
+    private sealed class TransportSessions
+    {
+        internal readonly Dictionary<(string Owner, string Device, string Client), ImplicitSession> Bindings = new();
+        internal bool Retired;
+    }
+
+    internal async Task RunTransportAsync(SdkServer server, IAgentRouter router, ILogger logger, CancellationToken ct)
+    {
+        var id = server.SessionId ?? throw new InvalidOperationException("Expected an initialized MCP transport.");
+        var state = new TransportSessions();
+        if (!_transports.TryAdd(id, state)) throw new InvalidOperationException("Duplicate live MCP transport.");
+        try { await server.RunAsync(ct); }
+        finally
+        {
+            _transports.TryRemove(new(id, state));
+            lock (state.Bindings) state.Retired = true;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await Task.WhenAll(state.Bindings.Select(async pair =>
+            {
+                var binding = pair.Value;
+                try
+                {
+                    await binding.OpenLock.WaitAsync(timeout.Token);
+                    try
+                    {
+                        // Retire even an unacknowledged open; the Agent may already have created it.
+                        // A chat's explicit handles were never registered here and survive reconnects.
+                        var closed = await router.CallAsync(pair.Key.Owner, pair.Key.Device, "session.close",
+                            WireJson.Element(new { }), binding.Id, timeout.Token);
+                        if (closed.IsError) logger.LogDebug("Agent could not retire an implicit MCP session.");
+                    }
+                    finally { binding.OpenLock.Release(); }
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException
+                    or UnauthorizedAccessException or System.Net.WebSockets.WebSocketException)
+                { logger.LogDebug("Implicit MCP session cleanup did not complete ({ErrorType}).", ex.GetType().Name); }
+            }));
+        }
+    }
+
+    private sealed class ImplicitSession
+    {
+        internal readonly string Id = AgentSessionRules.NewSessionId();
+        internal readonly SemaphoreSlim OpenLock = new(1, 1);
+        internal bool Opened;
+    }
+
+    internal async Task<string> ForTransportAsync(SdkServer? transport, string ownerId, string deviceId,
+        string? clientId, Func<string, Task> open, CancellationToken ct)
+    {
+        if (transport?.SessionId is not { } id || string.IsNullOrWhiteSpace(clientId) || !_transports.TryGetValue(id, out var state))
+            throw new AgentRequestException("SESSION_REQUIRED", "Open a session using session__open and include its _jarvis.sessionHandle on calls from this chat.");
+        ImplicitSession binding;
+        lock (state.Bindings)
+        {
+            if (state.Retired) throw new AgentRequestException("SESSION_REQUIRED", "The transport has ended. Reconnect or use a session handle.");
+            var key = (ownerId, deviceId, clientId);
+            if (!state.Bindings.TryGetValue(key, out binding!)) state.Bindings.Add(key, binding = new());
+        }
+        await binding.OpenLock.WaitAsync(ct);
+        try
+        {
+            lock (state.Bindings)
+                if (state.Retired) throw new AgentRequestException("SESSION_REQUIRED", "The transport has ended. Reconnect or use a session handle.");
+            if (!binding.Opened)
+            {
+                await open(binding.Id);
+                binding.Opened = true;
+            }
+            return binding.Id;
+        }
+        finally { binding.OpenLock.Release(); }
+    }
 
     public McpSessionContext(IDataProtectionProvider provider) =>
         _protector = provider.CreateProtector("Jarvis.Mcp.ApplicationSession.v1");
 
-    public IssuedMcpSession Issue(string ownerId, string deviceId)
+    public IssuedMcpSession Issue(string ownerId, string deviceId, string? clientId = null)
     {
         ValidateOwner(ownerId, deviceId);
-        var claims = new SessionClaims(CurrentClaimsVersion, ownerId, deviceId, AgentSessionRules.NewSessionId());
+        var claims = new SessionClaims(CurrentClaimsVersion, ownerId, deviceId, AgentSessionRules.NewSessionId(), ClientId: clientId);
         return new(claims.SessionId, _protector.Protect(JsonSerializer.Serialize(claims, WireJson.Options)), null);
     }
 
-    public string Resolve(string ownerId, string deviceId, string? handle)
+    public string Resolve(string ownerId, string deviceId, string? handle, string? clientId = null)
     {
         ValidateOwner(ownerId, deviceId);
         if (string.IsNullOrWhiteSpace(handle))
             throw new AgentRequestException("SESSION_REQUIRED", "Call session__open once per chat and include _jarvis.sessionHandle on subsequent tool calls.");
-        var claims = ReadHandle(ownerId, handle);
+        var claims = ReadHandle(ownerId, handle, clientId);
         if (!StringComparer.Ordinal.Equals(claims.DeviceId, deviceId)) throw Invalid();
         return claims.SessionId;
     }
 
-    internal string DeviceFromHandle(string ownerId, string handle) => ReadHandle(ownerId, handle).DeviceId;
+    internal string DeviceFromHandle(string ownerId, string handle, string? clientId) => ReadHandle(ownerId, handle, clientId).DeviceId;
 
-    private SessionClaims ReadHandle(string ownerId, string handle)
+    private SessionClaims ReadHandle(string ownerId, string handle, string? clientId)
     {
         if (handle.Length > 4096) throw Invalid();
         try
         {
             var claims = JsonSerializer.Deserialize<SessionClaims>(_protector.Unprotect(handle), WireJson.Options);
-            if (claims is null || claims.Version is not (1 or CurrentClaimsVersion) || !AgentSessionRules.IsSessionId(claims.SessionId) ||
+            if (claims is null || claims.Version is not (1 or 2 or CurrentClaimsVersion) || !AgentSessionRules.IsSessionId(claims.SessionId) ||
+                (claims.Version == CurrentClaimsVersion && !StringComparer.Ordinal.Equals(claims.ClientId, clientId)) ||
                 !StringComparer.Ordinal.Equals(claims.OwnerId, ownerId) || string.IsNullOrWhiteSpace(claims.DeviceId))
                 throw Invalid();
             return claims;
@@ -121,7 +202,7 @@ public sealed class McpSessionContext
             throw new AgentRequestException("SESSION_INVALID", "Authenticated owner and enrolled device are required.");
     }
     private static AgentRequestException Invalid() => new("SESSION_INVALID", "The session handle is invalid for this authenticated account and enrolled agent. No command was dispatched.");
-    private sealed record SessionClaims(int Version, string OwnerId, string DeviceId, string SessionId, DateTimeOffset? ExpiresAt = null);
+    private sealed record SessionClaims(int Version, string OwnerId, string DeviceId, string SessionId, DateTimeOffset? ExpiresAt = null, string? ClientId = null);
 }
 
 public sealed record IssuedMcpSession(string SessionId, string SessionHandle, DateTimeOffset? ExpiresAt);

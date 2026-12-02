@@ -96,8 +96,10 @@ builder.Services.AddMcpServer(o =>
         o.ServerInfo = new Implementation { Name = "jarvis-mcp-server", Version = releaseVersion };
     o.ServerInstructions = "When the user names a PC, use jarvis__list_devices to match it before acting. " +
         "If the requested PC is unavailable, tell the user. Never substitute another computer. " +
-        "For a multi-device grant, ask which PC to use if unclear. Call session__open with _jarvis.device set to its ID or unique full name. " +
-        "Keep the returned sessionHandle in this chat and pass it as _jarvis.sessionHandle. Open a separate session to switch PCs.";
+        "Open a separate application session with session__open for each chat, even when multiple chats use the same PC and workspace. " +
+        "For a multi-device grant, ask which PC to use if unclear and set _jarvis.device to its ID or unique full name. " +
+        "Keep the returned sessionHandle in this chat and pass it as _jarvis.sessionHandle on follow-ups, especially job I/O and task status or cancellation. " +
+        "Open a separate session to switch PCs.";
         o.Capabilities = new ServerCapabilities { Tools = new ToolsCapability { ListChanged = true } };
     })
     .WithHttpTransport(o =>
@@ -109,7 +111,7 @@ builder.Services.AddMcpServer(o =>
 #pragma warning restore MCPEXP002
     })
     .WithListToolsHandler(async (context, ct) => await context.Services!.GetRequiredService<McpGateway>().ListAsync(ct))
-    .WithCallToolHandler(async (context, ct) => await context.Services!.GetRequiredService<McpGateway>().CallAsync(context.Params!, ct));
+    .WithCallToolHandler(async (context, ct) => await context.Services!.GetRequiredService<McpGateway>().CallAsync(context.Params!, ct, context.Server));
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;

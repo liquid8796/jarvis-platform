@@ -65,7 +65,7 @@ public sealed partial class AgentConnection
         try
         {
             await wire.SendAsync(new WireMessage("execution.settings.changed")
-            { ExecutionSettings = settings, ExecutionSettingsRevision = settings.Revision }, timeout.Token);
+            { ExecutionSettings = settings.ForServer(), ExecutionSettingsRevision = settings.Revision }, timeout.Token);
         }
         catch (Exception ex) when (ex is IOException or System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException)
         { Emit("settings", "Saved locally; settings will be synchronized on reconnect."); }

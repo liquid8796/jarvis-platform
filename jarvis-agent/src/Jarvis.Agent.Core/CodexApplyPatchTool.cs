@@ -38,12 +38,7 @@ public sealed class CodexApplyPatchTool(SessionFileObservations observations, st
     {
         try
         {
-            var patch = arguments.GetProperty("patch").GetString() ?? "";
-            if (patch.Length is < 1 or > MaxPatchChars)
-                throw new ArgumentException($"patch must contain 1..{MaxPatchChars} characters.");
-
-            var operations = Parse(patch, context.Workspace);
-            if (operations.Count == 0) throw new ArgumentException("Patch contains no file operations.");
+            var operations = Parse(arguments, context.Workspace);
             foreach (var operation in operations)
             {
                 RejectPrivate(operation.SourcePath);
@@ -51,7 +46,7 @@ public sealed class CodexApplyPatchTool(SessionFileObservations observations, st
             }
 
             var scope = context.IsolationScopeId;
-            foreach (var path in operations.SelectMany(o => o.TargetPath is null ? [o.SourcePath] : new[] { o.SourcePath, o.TargetPath }).Distinct(PathComparer))
+            foreach (var path in AffectedPaths(operations))
                 if (File.Exists(path)) await observations.ValidateWriteAsync(scope, path, ct);
 
             var staged = new List<StagedChange>();
@@ -86,8 +81,21 @@ public sealed class CodexApplyPatchTool(SessionFileObservations observations, st
             throw new UnauthorizedAccessException("The agent's private profile cannot be changed by apply_patch.");
     }
 
-    private static IReadOnlyList<PatchOperation> Parse(string patch, string workspace)
+    internal static ToolResourceClaims ResourceClaims(JsonElement arguments, string workspace)
     {
+        var paths = AffectedPaths(Parse(arguments, workspace)).Select(path => "fs|" + ToolExecutionResources.CanonicalPath(path))
+            .Distinct(PathComparer).Take(ExecutionResourceCoordinator.MaximumClaims + 1).ToArray();
+        return new(paths.Length > ExecutionResourceCoordinator.MaximumClaims ? ["*"] : paths, true);
+    }
+
+    private static IEnumerable<string> AffectedPaths(IEnumerable<PatchOperation> operations) =>
+        operations.SelectMany(op => op.TargetPath is null ? [op.SourcePath] : new[] { op.SourcePath, op.TargetPath }).Distinct(PathComparer);
+
+    private static IReadOnlyList<PatchOperation> Parse(JsonElement arguments, string workspace)
+    {
+        var patch = arguments.GetProperty("patch").GetString() ?? "";
+        if (patch.Length is < 1 or > MaxPatchChars)
+            throw new ArgumentException($"patch must contain 1..{MaxPatchChars} characters.");
         var lines = patch.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         if (lines.Length < 2 || lines[0] != "*** Begin Patch")
             throw new ArgumentException("Patch must begin with '*** Begin Patch'.");
@@ -150,6 +158,7 @@ public sealed class CodexApplyPatchTool(SessionFileObservations observations, st
             }
             throw new ArgumentException($"Unknown patch directive: {lines[i]}");
         }
+        if (operations.Count == 0) throw new ArgumentException("Patch contains no file operations.");
         return operations;
     }
 

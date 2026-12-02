@@ -7,14 +7,22 @@ public sealed record ToolResourceClaims(IReadOnlyList<string> Resources, bool Ex
 
 public static class ToolExecutionResources
 {
-    public static ToolResourceClaims For(ToolDescriptor tool, JsonElement arguments, AgentExecutionContext context)
+    internal const string SessionShellPrefix = "session-shell|";
+
+    public static ToolResourceClaims For(ToolDescriptor tool, JsonElement arguments, AgentExecutionContext context,
+        bool allowParallelSessionShells = false)
     {
         var id = tool.Id.ToLowerInvariant();
         if (AgentSessionRules.IsControlTool(tool.Id)) return new([], false);
         if (id == "unified_exec.write_stdin")
             return new(["job|" + Number(arguments, "session_id")], true);
         if (id == "unified_exec.exec_command")
-            return new(["*"], true); // Arbitrary commands are not assumed to remain inside cwd.
+        {
+            var claim = allowParallelSessionShells && context.TrySessionIdentity() is { } session
+                ? SessionShellPrefix + session.SessionId : "*";
+            return new([claim], true); // An unrestricted shell may operate outside its working directory.
+        }
+        if (id == "source.apply_patch") return CodexApplyPatchTool.ResourceClaims(arguments, context.Workspace);
         if (id == "process.launch")
             return new(["process-launch|" + context.IsolationScopeId], true);
         if (id is "process.get" or "process.stop")
@@ -41,7 +49,11 @@ public static class ToolExecutionResources
             var explicitDirectory = Text(arguments, "workingDirectory");
             var cwd = string.IsNullOrWhiteSpace(explicitDirectory) ? context.Workspace
                 : WorkspaceDirectories.ResolvePath(explicitDirectory, context.Workspace);
-            if (tool.Category == "git") return new(GitClaims(WorkspaceDirectories.ResolvePath(null, cwd)), true);
+            if (tool.Category == "git")
+            {
+                var query = tool.ReadOnly && id is "git.git_status" or "git.git_diff" or "git.git_log" or "git.git_show" or "git.git_blame";
+                return new(GitClaims(WorkspaceDirectories.ResolvePath(null, cwd)), !query);
+            }
             var raw = Text(arguments, "file_path") ?? Text(arguments, "notebook_path") ?? Text(arguments, "path") ??
                 Text(arguments, "filePath") ?? Text(arguments, "directory");
             var path = WorkspaceDirectories.ResolvePath(raw, cwd);

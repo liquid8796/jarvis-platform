@@ -27,6 +27,16 @@ public sealed class McpSessionContextTests
     }
 
     [Fact]
+    public void New_handles_are_bound_to_the_issuing_oauth_client()
+    {
+        var service = new McpSessionContext(new EphemeralDataProtectionProvider());
+        var issued = service.Issue("owner", "device", "web");
+        Assert.Equal(issued.SessionId, service.Resolve("owner", "device", issued.SessionHandle, "web"));
+        Assert.Throws<AgentRequestException>(() => service.Resolve("owner", "device", issued.SessionHandle, "native"));
+        Assert.Throws<AgentRequestException>(() => service.Resolve("owner", "device", issued.SessionHandle));
+    }
+
+    [Fact]
     public void Legacy_expired_handle_does_not_end_an_open_application_session()
     {
         var provider = new EphemeralDataProtectionProvider();

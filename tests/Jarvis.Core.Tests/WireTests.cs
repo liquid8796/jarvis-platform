@@ -5,6 +5,61 @@ using Jarvis.Protocol;
 namespace Jarvis.Core.Tests;
 public sealed class WireTests
 {
+    [Fact]
+    public async Task Cancelling_one_call_during_a_frame_write_keeps_the_shared_websocket_open()
+    {
+        using var stream = new DelayedWriteStream();
+        using var socket = WebSocket.CreateFromStream(stream, isServer: true, subProtocol: null, Timeout.InfiniteTimeSpan);
+        var wire = new WireSocket(socket);
+        using var firstCall = new CancellationTokenSource();
+        var first = wire.SendAsync(new("first"), firstCall.Token);
+        await stream.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var waitingCall = new CancellationTokenSource();
+        var waiting = wire.SendAsync(new("waiting"), waitingCall.Token);
+        try
+        {
+            waitingCall.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+            firstCall.Cancel();
+        }
+        finally { stream.AllowWrite.TrySetResult(); }
+        Assert.Equal(WebSocketState.Open, socket.State);
+        await first.WaitAsync(TimeSpan.FromSeconds(5));
+        await wire.SendAsync(new("second"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(WebSocketState.Open, socket.State);
+        var sent = Encoding.UTF8.GetString(stream.ToArray());
+        Assert.Contains("\"first\"", sent);
+        Assert.DoesNotContain("\"waiting\"", sent);
+        Assert.Contains("\"second\"", sent);
+    }
+
+    private sealed class DelayedWriteStream : MemoryStream
+    {
+        public TaskCompletionSource WriteStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AllowWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            WriteStarted.TrySetResult();
+            await AllowWrite.Task.WaitAsync(cancellationToken);
+            await base.WriteAsync(buffer, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Transport_shutdown_can_interrupt_a_committed_frame()
+    {
+        using var stream = new DelayedWriteStream();
+        using var socket = WebSocket.CreateFromStream(stream, isServer: true, subProtocol: null, Timeout.InfiniteTimeSpan);
+        using var lifetime = new CancellationTokenSource();
+        var wire = new WireSocket(socket, lifetime.Token);
+        var send = wire.SendAsync(new("ping"), CancellationToken.None);
+        await stream.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        lifetime.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(WebSocketState.Aborted, socket.State);
+    }
+
     [Fact] public async Task Fragmented_json_round_trips()
     {
         using var socket = new FakeSocket(); var json = JsonSerializer.Serialize(new WireMessage("ping") { Timestamp = 42 }, WireJson.Options);

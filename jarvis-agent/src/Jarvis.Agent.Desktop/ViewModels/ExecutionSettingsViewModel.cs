@@ -55,6 +55,12 @@ public sealed class ExecutionSettingsViewModel : ObservableViewModel
     private bool _needsReload;
     private string _error = "", _status = "Changes apply only after you save.";
     private bool _connected, _serverSupports;
+    private bool _allowParallelSessionShells;
+    public bool AllowParallelSessionShells
+    {
+        get => _allowParallelSessionShells;
+        set { if (Set(ref _allowParallelSessionShells, value)) RefreshDraft(); }
+    }
     private long _runtimeRevision, _acknowledgedRevision;
     public NumericSettingViewModel ConcurrentCalls { get; }
     public NumericSettingViewModel ProcessJobs { get; }
@@ -110,7 +116,7 @@ public sealed class ExecutionSettingsViewModel : ObservableViewModel
     {
         MaxConcurrentCalls = ConcurrentCalls.Number ?? 0, MaxProcessJobs = ProcessJobs.Number ?? 0,
         MaxDurableTasks = DurableTasks.Number ?? 0, MaxQueuedCalls = QueuedCalls.Number ?? -1,
-        QueueTimeoutSeconds = QueueTimeout.Number ?? 0, Revision = _saved.Revision
+        QueueTimeoutSeconds = QueueTimeout.Number ?? 0, AllowParallelSessionShells = AllowParallelSessionShells, Revision = _saved.Revision
     };
     private void Save()
     {
@@ -139,6 +145,7 @@ public sealed class ExecutionSettingsViewModel : ObservableViewModel
             DurableTasks.Text = _saved.MaxDurableTasks.ToString(CultureInfo.InvariantCulture);
             QueuedCalls.Text = _saved.MaxQueuedCalls.ToString(CultureInfo.InvariantCulture);
             QueueTimeout.Text = _saved.QueueTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+            AllowParallelSessionShells = _saved.AllowParallelSessionShells;
             Status = "Loaded saved settings. No permissions or active work were changed.";
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or JsonException)

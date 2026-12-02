@@ -1,3 +1,9 @@
+## 1.0.118 - 2026-12-03
+
+- Isolate work on the same PC by OAuth client and MCP session, including jobs and durable tasks invoked without an explicit chat handle on an initialized transport. New chat handles are bound to the issuing OAuth client.
+- Keep the shared Agent WebSocket responsive while tools execute or one caller cancels a pending request. A cancelled prompt cannot abort a frame already being written for the connection.
+- Let operators opt in to concurrent terminal commands in separate application sessions. Apply file patches under path-specific locks and allow compatible read-only Git queries to overlap.
+
 ## 1.0.117 - 2026-12-03
 
 - Add explicit OAuth consent to reach the account's enabled devices. Existing single-device grants keep their original scope. Each chat can discover enrolled computers, choose a PC by name or ID, and reuse a session handle tied to that PC.

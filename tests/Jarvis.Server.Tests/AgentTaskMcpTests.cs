@@ -116,9 +116,9 @@ public sealed partial class AgentTaskMcpTests
         public Task<ToolReply> ExecuteAsync(JsonElement arguments, AgentExecutionContext context, CancellationToken cancellationToken) =>
             Task.FromResult(new ToolReply("ok"));
     }
-    private static async Task<HttpClient> GrantAsync(ServerFixture app, HttpClient admin, string deviceId)
+    private static async Task<HttpClient> GrantAsync(ServerFixture app, HttpClient admin, string deviceId,
+        string callback = "https://client.example/callback", bool openSession = true)
     {
-        const string callback = "https://client.example/callback";
         const string resource = "https://jarvis.test/mcp";
         var client = app.Client();
         var registered = await client.PostAsJsonAsync("/connect/register", new { redirect_uris = new[] { callback }, token_endpoint_auth_method = "none" });
@@ -148,6 +148,11 @@ public sealed partial class AgentTaskMcpTests
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
         await RpcAsync(client, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "task-test", version = "1" } });
         client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2025-11-25");
+        if (!openSession)
+        {
+            await ServerFixture.Csrf(admin);
+            return client;
+        }
         var opened = (await RpcAsync(client, "tools/call", new { name = "session__open", arguments = new { label = "MCP output fixture" } })).GetProperty("result");
         Assert.False(opened.TryGetProperty("isError", out var openError) && openError.GetBoolean(), opened.GetRawText());
         using var metadata = JsonDocument.Parse(opened.GetProperty("content")[0].GetProperty("text").GetString()!);

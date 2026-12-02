@@ -57,6 +57,36 @@ public sealed class CodexApplyPatchToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Only_overlapping_patch_paths_wait_across_sessions_in_one_workspace()
+    {
+        var tool = new CodexApplyPatchTool(new SessionFileObservations(), _private);
+        var context = new AgentExecutionContext(_root, "call-a", AgentSessionRules.NewSessionId());
+        var other = context with { CallId = "call-b", SessionId = AgentSessionRules.NewSessionId() };
+        var move = ToolExecutionResources.For(tool.Descriptor, WireJson.Element(new
+        {
+            patch = "*** Begin Patch\n*** Update File: from.txt\n*** Move to: to.txt\n@@\n-old\n+new\n*** End Patch"
+        }), context);
+        ToolResourceClaims AddAt(string file) => ToolExecutionResources.For(tool.Descriptor, WireJson.Element(new
+        {
+            patch = $"*** Begin Patch\n*** Add File: {file}\n+new\n*** End Patch"
+        }), other);
+        using var coordinator = new ExecutionResourceCoordinator();
+        using var held = await coordinator.AcquireAsync(context.SessionId, move.Resources, move.Exclusive, default);
+        var separate = AddAt("other.txt");
+        using var independent = await coordinator.AcquireAsync(other.SessionId, separate.Resources, separate.Exclusive, default)
+            .WaitAsync(TimeSpan.FromSeconds(2));
+        foreach (var file in new[] { "from.txt", "to.txt" })
+        {
+            var overlaps = AddAt(file);
+            using var cancel = new CancellationTokenSource();
+            var waiting = coordinator.AcquireAsync(other.SessionId, overlaps.Resources, overlaps.Exclusive, cancel.Token);
+            Assert.False(waiting.IsCompleted);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+    }
+
+    [Fact]
     public async Task Rejects_stale_existing_file_without_writing()
     {
         var observations = new SessionFileObservations();

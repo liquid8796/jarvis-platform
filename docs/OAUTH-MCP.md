@@ -91,6 +91,14 @@ of having to sign in again each time the 10-minute access token expires.
 2. Reconnect the Jarvis connector and choose **All my enabled devices (current and future)** on the OAuth consent page. Existing single-device grants keep their original scope until the user explicitly authorizes the broader access. Refresh tool discovery if the client still shows a cached tool list.
 3. In one chat, ask “Dùng máy Liquid để liệt kê các file trong workspace”; in another, ask the same for Chubb. The client can call `jarvis__list_devices({})` to discover IDs, names and online status. For a multi-device grant it opens an application session with `session__open({"_jarvis":{"device":"Chubb"}})`. Later calls can use that chat’s `_jarvis.sessionHandle`. Duplicate names require a device ID. Each Agent applies its own local permissions and Arm/Pause state.
 
+## Two clients on one computer
+
+ChatGPT Web and a native OAuth client such as GitHub Copilot or Claude Code can both select the same enrolled PC and workspace. Connect one Jarvis Agent on that PC. In each chat, call `session__open` once and reuse the returned `_jarvis.sessionHandle`. New handles belong to the OAuth client that opened them. The handle is retained across requests and reconnects with that client. With an all-devices grant, include `_jarvis.device` when opening the session.
+
+An initialized MCP transport also gets an isolated context for ordinary calls without handles. A client that shares one transport between chats should open one explicit session per chat. For work that needs to survive transport teardown, keep an explicit session handle. A stateless client can open a session and pass its handle on subsequent calls.
+
+For two concurrent terminal commands on the same workspace, install the Windows Agent for this release. In **Execution limits**, enable **Allow parallel shells in separate sessions**, choose **Save limits** and allow at least two concurrent calls and process jobs. With this option enabled, coordinate terminal commands that edit the same physical file. Desktop keyboard/mouse access and conflicting managed file edits remain serialized.
+
 ## Discovery and authorization
 
 `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` identify `/mcp`

@@ -31,6 +31,8 @@
             <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock Text="Fair queues, not competing chats" Style="{StaticResource SessionBody}" FontWeight="SemiBold" FontSize="15"/>
               <TextBlock Text="Independent calls use the available slots. Conflicting file, browser and desktop actions wait for their resource. Lowering a limit lets running work finish; it does not cancel it." Style="{StaticResource SessionHint}" Margin="0,4,0,0"/></StackPanel>
           </Grid>
+          <CheckBox Content="Allow parallel shells in separate sessions" IsChecked="{Binding AllowParallelSessionShells}" Foreground="{DynamicResource Text}" Margin="0,16,0,4"/>
+          <TextBlock Text="Enable only for trusted sessions. Their terminal commands can run at the same time and change the same files, even outside the workspace. Coordinate edits before running commands." Style="{StaticResource SessionHint}"/>
           <Expander Header="Advanced budgets" Margin="0,16,0,0" Foreground="{DynamicResource Text}" IsExpanded="True" AutomationProperties.Name="Advanced execution budgets">
             <ItemsControl ItemsSource="{Binding AdvancedFields}" ItemTemplate="{StaticResource NumericSettingTemplate}"/>
           </Expander>

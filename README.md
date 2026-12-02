@@ -1,4 +1,4 @@
-# Jarvis Control - 1.0.117
+# Jarvis Control - 1.0.118
 
 **Dùng nhiều PC trong ChatGPT.** Enroll từng PC trong cùng tài khoản Jarvis rồi kết nối từng Agent bằng đúng Device ID và token của máy đó. Kết nối lại OAuth trong ChatGPT và chọn **All my enabled devices (current and future)**. Trong hai chat riêng, bạn có thể yêu cầu “Dùng máy Liquid” và “Dùng máy Chubb”. Xem [hướng dẫn chọn thiết bị](docs/OAUTH-MCP.md#choosing-a-computer-in-chatgpt).
 
@@ -131,7 +131,7 @@ Jarvis Agent consumes the **Jarvis Agent** client configuration written by MCP f
 
 **Version 1.0.84 hardens per-chat default-workspace routing.** Newly opened explicit sessions keep the Agent's configured default workspace unless the current user request explicitly asks to select, change or clear it. Workspace tool guidance no longer treats prior chats, remembered project paths, session metadata or inferred project identity as authority for an override. See the [operator guide](docs/AGENT.md) for the session/workspace contract and [BUILD-STATUS.md](docs/BUILD-STATUS.md) for executed checks. Build/push does not itself update a running Agent or production MCP service.
 
-A chat may call `session__open` when it needs explicit per-chat workspace/mailbox isolation, but ordinary filesystem/Git/shell/process/computer/browser/task calls no longer require `_jarvis.sessionHandle`. When no handle is present, the gateway creates an ephemeral call ID and the agent uses a stable owner/device isolation scope for stateful local resources. `session__stop_work` is resumable; destructive `session__close` is hidden from normal model discovery and retained for explicit operator/UI cleanup. Upgrade server and agent together and refresh cached MCP schemas; browser extension **1.3.0** adds protocol/capability negotiation required by the dedicated browser service.
+A chat should open its own `session__open` and reuse `_jarvis.sessionHandle` for persistent workspace, process, browser and task ownership. An initialized MCP connection can run ordinary calls in a dedicated implicit application session scoped to its OAuth client and PC. Clients that multiplex chats on one transport should supply one explicit handle per chat. See [using two clients on one PC](docs/OAUTH-MCP.md#two-clients-on-one-computer). `session__stop_work` is resumable; destructive `session__close` is hidden from normal model discovery and retained for explicit operator/UI cleanup. Upgrade server and agent together and refresh cached MCP schemas; browser extension **1.3.0** adds protocol/capability negotiation required by the dedicated browser service.
 
 Jarvis Control là control plane cho MCP; Jarvis Agent là ứng dụng C# .NET 10 trên Windows 10/11, gồm WPF desktop và CLI. Tên web được chọn vì yêu cầu ban đầu chưa điền tên. Một repository chứa hai project sản phẩm và shared protocol; giữ nguyên các thư mục `shared` và `vendor` khi mở solution con.
 

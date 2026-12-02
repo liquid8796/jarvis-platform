@@ -3,20 +3,29 @@ using System.Text.Json;
 namespace Jarvis.Protocol;
 
 /// <summary>One receiver, serialized sends, bounded fragmented frames. No compression for secret-bearing traffic.</summary>
-public sealed class WireSocket(WebSocket socket)
+public sealed class WireSocket(WebSocket socket, CancellationToken connectionLifetime)
 {
+    public WireSocket(WebSocket socket) : this(socket, CancellationToken.None) { }
+
     public const int MaxMessageBytes = 8 * 1024 * 1024;
     private readonly SemaphoreSlim _send = new(1, 1);
     public WebSocketState State => socket.State;
 
     public async Task SendAsync(WireMessage message, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(message, WireJson.Options);
         if (bytes.Length > MaxMessageBytes) throw new InvalidDataException("Message exceeds 8 MiB.");
         await _send.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, cancellationToken)
+            cancellationToken.ThrowIfCancellationRequested();
+            // Once a frame has started, cancelling ManagedWebSocket.SendAsync aborts the entire
+            // socket. A prompt may cancel its queued send, but only transport shutdown or a stalled
+            // write may interrupt the committed frame shared by all sessions on this device.
+            using var frame = CancellationTokenSource.CreateLinkedTokenSource(connectionLifetime);
+            frame.CancelAfter(TimeSpan.FromSeconds(30));
+            await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, frame.Token)
                 .ConfigureAwait(false);
         }
         finally { _send.Release(); }
