@@ -1,3 +1,7 @@
+## 1.0.119 - 2026-12-03
+
+- Expose a direct device argument on session__open. A chat can open one authorized computer by name or enrollment ID. Single-device grants accept their own computer explicitly, and a conflicting selector or session handle is rejected before Agent dispatch.
+
 ## 1.0.118 - 2026-12-03
 
 - Isolate work on the same PC by OAuth client and MCP session, including jobs and durable tasks invoked without an explicit chat handle on an initialized transport. New chat handles are bound to the issuing OAuth client.

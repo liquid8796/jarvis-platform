@@ -105,8 +105,10 @@ public sealed class McpGateway(
         {
             Name = name,
             Title = title,
-            Description = description + contextHint,
-            InputSchema = scoped || allDevices ? sessions.AugmentSchema(descriptor.InputSchema, requiresSession, allDevices) : descriptor.InputSchema,
+            Description = descriptor.Id == "session.open"
+                ? "Open this chat on the PC requested by the user. Pass device as its exact enrolled name or ID from jarvis__list_devices. " + description
+                : description + contextHint,
+            InputSchema = scoped || allDevices ? sessions.AugmentSchema(descriptor.InputSchema, requiresSession, allDevices, descriptor.Id == "session.open") : descriptor.InputSchema,
             OutputSchema = McpOutputSchemas.ToolReply,
             Annotations = new ToolAnnotations
             {
@@ -149,11 +151,20 @@ public sealed class McpGateway(
         CurrentAccess.DeviceIdentity device;
         try
         {
-            if (grant.AllDevices)
+            var openingSession = request.Name == "session__open";
+            if (grant.AllDevices || openingSession)
             {
-                targetContext = sessions.Extract(arguments, selectDevice: true);
+                targetContext = sessions.Extract(arguments, selectDevice: true, openingSession: openingSession);
                 var boundId = targetContext.SessionHandle is null ? null : sessions.DeviceFromHandle(user.Id, targetContext.SessionHandle, clientId);
-                device = SelectTarget(grant.Devices, targetContext.Device, boundId);
+                var selector = targetContext.OpenDevice ?? targetContext.Device;
+                // Only an already single-device grant supplies its own default. Each explicit
+                // name, ID or handle must resolve within the same consented set and agree.
+                device = !grant.AllDevices && selector is null && boundId is null
+                    ? grant.Devices.Single()
+                    : SelectTarget(grant.Devices, selector, boundId);
+                if (targetContext.OpenDevice is not null && targetContext.Device is not null &&
+                    SelectTarget(grant.Devices, targetContext.Device, boundId).Id != device.Id)
+                    throw new AgentRequestException("DEVICE_CONFLICT", "device and _jarvis.device identify different PCs. No session was opened.");
             }
             else
             {
@@ -377,7 +388,7 @@ public sealed class McpGateway(
         IReadOnlyList<CurrentAccess.DeviceIdentity> authorizedDevices, string? selector, string? boundId)
     {
         if (selector is null && boundId is null)
-            throw new AgentRequestException("DEVICE_REQUIRED", "Choose the user's PC from jarvis__list_devices and supply _jarvis.device or that PC's sessionHandle.");
+            throw new AgentRequestException("DEVICE_REQUIRED", "Use jarvis__list_devices, then call session__open with the device argument set to the requested name or ID. On later calls pass _jarvis.sessionHandle.");
         var target = authorizedDevices.FirstOrDefault(d => string.Equals(d.Id, selector ?? boundId, StringComparison.OrdinalIgnoreCase));
         if (target is null && selector is not null)
         {

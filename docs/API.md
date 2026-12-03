@@ -2,7 +2,7 @@
 
 ## Multi-device routing — 1.0.117
 
-`jarvis__list_devices({})` exposes only the enabled computers covered by the current grant, with their IDs, names and online status. For an all-devices grant, supply `_jarvis.device` (enrollment ID or unique full name), or reuse the session handle issued for the requested PC. An explicit selector must agree with the handle. Device names are display data resolved within the authorized set. An offline target is never substituted with another online computer.
+`jarvis__list_devices({})` exposes only the enabled computers covered by the current grant, with their IDs, names and online status. Since 1.0.119, open a session directly with `session__open({"device":"Liquid"})`. This also works with a single-device grant for Liquid. A session handle or multiple selectors must agree on the same authorized PC. For other calls on an all-devices grant, supply `_jarvis.device` (enrollment ID or unique full name), or reuse the session handle issued for the requested PC. An explicit selector must agree with the handle. Device names are display data resolved within the authorized set. An offline target is never substituted with another online computer.
 
 The designated profile for an all-devices grant has a stable account-level ID. Its `jarvis__whoami` projection uses `devices`. Single-device grants retain the enrollment identity and `device` projection documented below.
 

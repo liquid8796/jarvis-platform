@@ -94,10 +94,11 @@ builder.Services.AddScoped<DeviceService>(); builder.Services.AddScoped<ToolCata
 builder.Services.AddMcpServer(o =>
     {
         o.ServerInfo = new Implementation { Name = "jarvis-mcp-server", Version = releaseVersion };
-    o.ServerInstructions = "When the user names a PC, use jarvis__list_devices to match it before acting. " +
+    o.ServerInstructions = "When the user names a PC, call jarvis__list_devices with {}. If one authorized online PC matches, open it directly. " +
         "If the requested PC is unavailable, tell the user. Never substitute another computer. " +
         "Open a separate application session with session__open for each chat, even when multiple chats use the same PC and workspace. " +
-        "For a multi-device grant, ask which PC to use if unclear and set _jarvis.device to its ID or unique full name. " +
+        "Pass the requested PC as the device argument to session__open (for example, {\"device\":\"Liquid\"}). " +
+        "Use its authorized ID or unique enrolled name. For a multi-device grant, ask which PC to use if unclear. " +
         "Keep the returned sessionHandle in this chat and pass it as _jarvis.sessionHandle on follow-ups, especially job I/O and task status or cancellation. " +
         "Open a separate session to switch PCs.";
         o.Capabilities = new ServerCapabilities { Tools = new ToolsCapability { ListChanged = true } };

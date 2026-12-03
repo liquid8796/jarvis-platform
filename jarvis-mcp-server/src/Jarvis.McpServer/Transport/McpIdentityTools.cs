@@ -109,8 +109,9 @@ internal static class McpIdentityTools
             allDevices ? AccountIdentitySchema() : IdentitySchema, profile: false),
         Create(ConnectionIdentityToolNames.ListDevices, "List Jarvis Devices",
             "List computers authorized by this OAuth grant, including their IDs, enrolled names and online status. " +
-            (allDevices ? "Choose the PC requested by the user. Supply its ID or unique full name in _jarvis.device on the next tool call. " +
-                "If the PC is offline, tell the user. Never substitute a different computer." : "This connection is authorized for one computer."),
+            "Open the requested PC with session__open using its device argument (ID or unique full name). " +
+            (allDevices ? "If the requested PC is offline, tell the user. Never substitute a different computer."
+                : "Only the listed computer is authorized. Its name or ID is optional when opening the session."),
             DeviceListSchema, profile: false)
     ];
 

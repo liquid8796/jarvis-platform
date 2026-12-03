@@ -1,4 +1,4 @@
-# Jarvis Control - 1.0.118
+# Jarvis Control - 1.0.119
 
 **Dùng nhiều PC trong ChatGPT.** Enroll từng PC trong cùng tài khoản Jarvis rồi kết nối từng Agent bằng đúng Device ID và token của máy đó. Kết nối lại OAuth trong ChatGPT và chọn **All my enabled devices (current and future)**. Trong hai chat riêng, bạn có thể yêu cầu “Dùng máy Liquid” và “Dùng máy Chubb”. Xem [hướng dẫn chọn thiết bị](docs/OAUTH-MCP.md#choosing-a-computer-in-chatgpt).
 

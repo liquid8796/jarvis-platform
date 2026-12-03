@@ -133,7 +133,7 @@ public sealed class McpSessionContext
         { throw Invalid(); }
     }
 
-    public JsonElement AugmentSchema(JsonElement installedSchema, bool required, bool selectDevice = false)
+    public JsonElement AugmentSchema(JsonElement installedSchema, bool required, bool selectDevice = false, bool openingSession = false)
     {
         var schema = JsonNode.Parse(installedSchema.GetRawText())?.AsObject() ?? throw new ArgumentException("Object schema required.");
         var properties = schema["properties"] as JsonObject;
@@ -148,7 +148,7 @@ public sealed class McpSessionContext
                 ["sessionHandle"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 4096 }
             }
         };
-        if (selectDevice)
+        if (selectDevice || openingSession)
         {
             envelope["properties"]!["device"] = new JsonObject
             {
@@ -158,10 +158,16 @@ public sealed class McpSessionContext
             envelope["minProperties"] = 1;
             envelope["description"] = "Specify device, or reuse the sessionHandle already bound to this chat's chosen PC. " +
                 "If both are supplied they must identify the same PC.";
+            if (openingSession)
+            {
+                // Flat input for clients that expose only top-level tool arguments. Enforce
+                // the grant's device-or-handle requirement during routing, before dispatch.
+                properties["device"] = envelope["properties"]!["device"]!.DeepClone();
+            }
         }
-        if (!selectDevice || required) envelope["required"] = new JsonArray("sessionHandle");
+        if ((!selectDevice && !openingSession) || required) envelope["required"] = new JsonArray("sessionHandle");
         properties["_jarvis"] = envelope;
-        if (required || selectDevice)
+        if (required || (selectDevice && !openingSession))
         {
             var requiredProperties = schema["required"] as JsonArray;
             if (requiredProperties is null) { requiredProperties = new JsonArray(); schema["required"] = requiredProperties; }
@@ -170,30 +176,38 @@ public sealed class McpSessionContext
         return JsonSerializer.SerializeToElement(schema, WireJson.Options);
     }
 
-    public ExtractedMcpSession Extract(JsonElement arguments, bool selectDevice = false)
+    public ExtractedMcpSession Extract(JsonElement arguments, bool selectDevice = false, bool openingSession = false)
     {
         if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("Tool arguments must be an object.");
         var clean = JsonNode.Parse(arguments.GetRawText())!.AsObject();
         string? handle = null;
         string? device = null;
+        string? openDevice = null;
+        if (openingSession && clean.ContainsKey("device"))
+        {
+            openDevice = ReadString(clean, "device", 128, "DEVICE_INVALID", prefix: "").Trim();
+            clean.Remove("device");
+        }
         if (clean.Remove("_jarvis", out var metadata))
         {
             if (metadata is not JsonObject envelope || envelope.Count == 0 ||
                 envelope.Any(kv => kv.Key != "sessionHandle" && !(selectDevice && kv.Key == "device")))
-                throw new AgentRequestException("SESSION_INVALID", "_jarvis must contain only a non-empty sessionHandle returned by session__open.");
+                throw new AgentRequestException("SESSION_INVALID", selectDevice
+                    ? "_jarvis accepts device, sessionHandle, or both for the same authorized PC."
+                    : "_jarvis must contain only a non-empty sessionHandle returned by session__open.");
             if (envelope.ContainsKey("sessionHandle"))
                 handle = ReadString(envelope, "sessionHandle", 4096, "SESSION_INVALID");
             if (envelope.ContainsKey("device"))
                 device = ReadString(envelope, "device", 128, "DEVICE_INVALID").Trim();
         }
-        return new(JsonSerializer.SerializeToElement(clean, WireJson.Options), handle, device);
+        return new(JsonSerializer.SerializeToElement(clean, WireJson.Options), handle, device, openDevice);
     }
 
-    private static string ReadString(JsonObject envelope, string key, int maxLength, string errorCode)
+    private static string ReadString(JsonObject envelope, string key, int maxLength, string errorCode, string prefix = "_jarvis.")
     {
         if (envelope[key] is JsonValue value && value.TryGetValue<string>(out var text) &&
             !string.IsNullOrWhiteSpace(text) && text.Length <= maxLength) return text;
-        throw new AgentRequestException(errorCode, $"_jarvis.{key} must be a non-empty string up to {maxLength} characters.");
+        throw new AgentRequestException(errorCode, $"{prefix}{key} must be a non-empty string up to {maxLength} characters.");
     }
 
     private static void ValidateOwner(string ownerId, string deviceId)
@@ -206,4 +220,4 @@ public sealed class McpSessionContext
 }
 
 public sealed record IssuedMcpSession(string SessionId, string SessionHandle, DateTimeOffset? ExpiresAt);
-public sealed record ExtractedMcpSession(JsonElement Arguments, string? SessionHandle, string? Device = null);
+public sealed record ExtractedMcpSession(JsonElement Arguments, string? SessionHandle, string? Device = null, string? OpenDevice = null);

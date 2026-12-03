@@ -24,6 +24,63 @@ public sealed class MultiDeviceMcpIntegrationTests
     private const string Resource = "https://jarvis.test/mcp";
 
     [Fact]
+    public async Task Account_session_open_selects_only_requested_pc_and_keeps_its_handle_bound()
+    {
+        using var app = new ServerFixture();
+        using var owner = await app.Admin();
+        await using var liquid = await TaskAgentPeer.ConnectAsync(app, owner, new RouteProbe("Liquid"));
+        await using var chubb = await TaskAgentPeer.ConnectAsync(app, owner, new RouteProbe("Chubb"));
+        await UpdateDeviceAsync(owner, liquid.DeviceId, "Liquid");
+        await UpdateDeviceAsync(owner, chubb.DeviceId, "Chubb");
+        using var account = await GrantAsync(app, owner, "@all");
+
+        var selectLiquid = new { device = "liquid", label = "Liquid only" };
+        var session = await OpenAsync(account, selectLiquid);
+        Assert.Equal(liquid.DeviceId, session.DeviceId);
+        var schema = SchemaGuard.Compile(await SessionOpenSchemaAsync(account));
+        Assert.True(SchemaGuard.Matches(schema, WireJson.Element(selectLiquid)));
+        AssertRoute(await ProbeAsync(account, session.Handle, "selected"), liquid, session, "Liquid", "selected", liquid.Workspace);
+
+        var dualSelector = new { device = liquid.DeviceId, _jarvis = new { device = "LIQUID", sessionHandle = session.Handle } };
+        Assert.True(SchemaGuard.Matches(schema, WireJson.Element(dualSelector)));
+        Assert.Equal(session.Id, (await OpenAsync(account, dualSelector)).Id);
+        Assert.Equal(session.Id, (await OpenAsync(account, new { _jarvis = new { sessionHandle = session.Handle } })).Id);
+
+        Rejected(await CallAsync(account, "session__open", new { }));
+        Rejected(await CallAsync(account, "session__open", new { device = "unknown" }));
+        Rejected(await CallAsync(account, "session__open", new { device = "Liquid", _jarvis = new { device = chubb.DeviceId } }));
+        Rejected(await CallAsync(account, "session__open", new { device = chubb.DeviceId, _jarvis = new { sessionHandle = session.Handle } }));
+        await EnrollAsync(owner, "Liquid");
+        Rejected(await CallAsync(account, "session__open", new { device = "Liquid" }));
+        Assert.Equal(session.Id, Assert.Single(liquid.Connection.GetLocalSessionOverview()).Identity.SessionId);
+        Assert.Empty(chubb.Connection.GetLocalSessionOverview());
+    }
+
+    [Fact]
+    public async Task Single_device_session_open_accepts_its_own_selector_and_keeps_other_pcs_out_of_scope()
+    {
+        using var app = new ServerFixture();
+        using var owner = await app.Admin();
+        await using var liquid = await TaskAgentPeer.ConnectAsync(app, owner);
+        await using var chubb = await TaskAgentPeer.ConnectAsync(app, owner);
+        await UpdateDeviceAsync(owner, liquid.DeviceId, "Liquid");
+        await UpdateDeviceAsync(owner, chubb.DeviceId, "Chubb");
+        using var single = await GrantAsync(app, owner, liquid.DeviceId);
+
+        var schema = SchemaGuard.Compile(await SessionOpenSchemaAsync(single));
+        foreach (var selection in new object[] { new { }, new { device = "Liquid" }, new { _jarvis = new { device = liquid.DeviceId } } })
+        {
+            var session = await OpenAsync(single, selection);
+            Assert.True(SchemaGuard.Matches(schema, WireJson.Element(selection)));
+            Assert.Equal(liquid.DeviceId, session.DeviceId);
+        }
+        Rejected(await CallAsync(single, "session__open", new { device = chubb.DeviceId }));
+        Rejected(await CallAsync(single, "session__open", new { device = liquid.DeviceId, _jarvis = new { device = "Chubb" } }));
+        Assert.Equal(3, liquid.Connection.GetLocalSessionOverview().Count);
+        Assert.Empty(chubb.Connection.GetLocalSessionOverview());
+    }
+
+    [Fact]
     public async Task Account_grant_routes_overlapping_calls_to_both_agents_and_keeps_each_chat_workspace()
     {
         using var app = new ServerFixture();
@@ -353,9 +410,19 @@ public sealed class MultiDeviceMcpIntegrationTests
         client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2025-11-25");
     }
 
-    private static async Task<ChatSession> OpenAsync(HttpClient client, string device, string label)
+    private static async Task<JsonElement> SessionOpenSchemaAsync(HttpClient client)
     {
-        var opened = Body(await CallAsync(client, "session__open", new { _jarvis = new { device }, label }));
+        var listed = await RpcAsync(client, "tools/list", new { });
+        return listed.GetProperty("result").GetProperty("tools").EnumerateArray()
+            .Single(tool => tool.GetProperty("name").GetString() == "session__open").GetProperty("inputSchema");
+    }
+
+    private static Task<ChatSession> OpenAsync(HttpClient client, string device, string label) =>
+        OpenAsync(client, new { _jarvis = new { device }, label });
+
+    private static async Task<ChatSession> OpenAsync(HttpClient client, object arguments)
+    {
+        var opened = Body(await CallAsync(client, "session__open", arguments));
         return new(opened.GetProperty("sessionId").GetString()!, opened.GetProperty("sessionHandle").GetString()!,
             opened.GetProperty("deviceId").GetString()!);
     }
