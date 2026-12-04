@@ -1,3 +1,7 @@
+## 1.0.120 - 2026-12-04
+
+- Allow a separate `Jarvis:AgentOrigin` for the Server URL returned during device enrollment and token rotation, including direct HTTPS IP addresses. Omitted configuration preserves the existing public origin. Validate both origins without changing the web/OAuth issuer, protected resource, device credentials or Agent TLS verification.
+
 ## 1.0.119 - 2026-12-03
 
 - Expose a direct device argument on session__open. A chat can open one authorized computer by name or enrollment ID. Single-device grants accept their own computer explicitly, and a conflicting selector or session handle is rejected before Agent dispatch.

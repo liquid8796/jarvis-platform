@@ -10,11 +10,12 @@ public sealed class ServerFixture : WebApplicationFactory<Program>
     public const string Password = "Jarvis-Test-Only-42!";
     public string Root { get; } = Path.Combine(Path.GetTempPath(),"jarvis-server-test-"+Guid.NewGuid());
     private readonly Dictionary<string,string?> _old = new();
-    public ServerFixture()
+    public ServerFixture(string? agentOrigin = null)
     {
         Directory.CreateDirectory(Root);
         Set("ASPNETCORE_ENVIRONMENT","Development"); Set("Jarvis__DataDirectory",Root);
         Set("Jarvis__PublicOrigin","https://jarvis.test"); Set("Bootstrap__AdminEmail",AdminEmail); Set("Bootstrap__AdminPassword",Password);
+        Set("Jarvis__AgentOrigin",agentOrigin);
         Set("Jarvis__OAuthRedirectUris__0","https://client.example/callback"); Set("JARVIS_CONFIG_PATH",null);
         // Native clients: GitHub Copilot listens on http://127.0.0.1:{port}/ and Claude Code on http://localhost:{port}/callback.
         Set("Jarvis__OAuthRedirectUris__1","http://127.0.0.1/"); Set("Jarvis__OAuthRedirectUris__2","http://localhost/callback");

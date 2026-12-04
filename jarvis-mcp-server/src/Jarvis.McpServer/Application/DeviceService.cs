@@ -25,7 +25,7 @@ public sealed class DeviceService(AppDbContext db, JarvisOptions options, IAgent
             TokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds() };
         db.Devices.Add(device); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         await audit.WriteAsync(new() { UserId = owner, DeviceId = device.Id, Action = "device.enroll", Outcome = "created" }, ct);
-        return new(device.Id, options.PublicOrigin, token);
+        return new(device.Id, options.AgentServerUrl, token);
     }
     public async Task UpdateAsync(string owner, string id, string name, bool enabled, string revision, CancellationToken ct)
     {
@@ -44,7 +44,7 @@ public sealed class DeviceService(AppDbContext db, JarvisOptions options, IAgent
         device.TokenHash = TokenHash(token); device.TokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
         device.Revision = Guid.NewGuid().ToString("N"); await db.SaveChangesAsync(ct); router.DisconnectDevice(id);
         await audit.WriteAsync(new() { UserId = owner, DeviceId = id, Action = "device.rotate", Outcome = "rotated" }, ct);
-        return new(id, options.PublicOrigin, token);
+        return new(id, options.AgentServerUrl, token);
     }
     public async Task DeleteAsync(string owner, string id, CancellationToken ct)
     {

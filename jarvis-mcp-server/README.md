@@ -1,6 +1,12 @@
 # jarvis-mcp-server
 
-See [root README](../README.md), [OAuth](../docs/OAUTH-MCP.md), [task gateway](../docs/AGENT-TASK-GATEWAY.md) and [OCI deployment](../docs/DEPLOYMENT-OCI.md). Current package: **1.0.103**, assembly/file: **1.0.103.0**. Source publication and local packaging do not deploy or restart the live service.
+See [root README](../README.md), [OAuth](../docs/OAUTH-MCP.md), [task gateway](../docs/AGENT-TASK-GATEWAY.md) and [OCI deployment](../docs/DEPLOYMENT-OCI.md). Current package: **1.0.120**, assembly/file: **1.0.120.0**. Source publication and local packaging do not deploy or restart the live service.
+
+## Separate Agent connection origin (1.0.120)
+
+Set optional `Jarvis:AgentOrigin` in the external private server configuration (or `Jarvis__AgentOrigin` in the environment) to advertise a separate HTTPS origin during device enrollment and token rotation. For example, `https://192.0.2.10` connects an Agent directly to an IP without changing the web/MCP URL in `Jarvis:PublicOrigin`. Omitting it keeps the existing behavior.
+
+The Agent appends `/agent/connect`; configure that route on the IP's TLS virtual host. The address must have a publicly trusted certificate covering the IP, with automatic renewal. Do not disable certificate validation or use plain HTTP. OAuth discovery, issuer and resource continue to use `PublicOrigin`; existing device IDs/tokens and Agents remain compatible. See the [deployment runbook](../docs/DEPLOYMENT-OCI.md#shared-ingress).
 
 ## Application-session deletion revocation (1.0.103)
 

@@ -32,14 +32,24 @@ public sealed class AccessTests
         Assert.Equal(HttpStatusCode.Forbidden,(await member.GetAsync("/api/admin/tools")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await member.DeleteAsync("/api/devices/"+enrollment.GetProperty("deviceId").GetString())).StatusCode);
     }
-    [Fact] public async Task Device_token_is_returned_once_and_rotation_changes_it()
+    [Theory]
+    [InlineData(null,"https://jarvis.test")]
+    [InlineData("https://192.0.2.10/","https://192.0.2.10")]
+    public async Task Device_enrollment_and_rotation_use_agent_origin_without_changing_oauth(string? agentOrigin,string serverUrl)
     {
-        using var app=new ServerFixture();using var admin=await app.Admin();
+        using var app=new ServerFixture(agentOrigin);using var admin=await app.Admin();
         var created=await (await admin.PostAsJsonAsync("/api/devices",new{name="Workstation"})).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(serverUrl,created.GetProperty("serverUrl").GetString());
         string token=created.GetProperty("token").GetString()!;Assert.StartsWith("jra_",token);Assert.Equal(68,token.Length);
         Assert.DoesNotContain(token,await admin.GetStringAsync("/api/devices"));
         var changed=await (await admin.PostAsJsonAsync("/api/devices/"+created.GetProperty("deviceId").GetString()+"/rotate",new{})).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(serverUrl,changed.GetProperty("serverUrl").GetString());
         Assert.NotEqual(token,changed.GetProperty("token").GetString());
+        var metadata=await admin.GetFromJsonAsync<JsonElement>("/.well-known/oauth-protected-resource");
+        Assert.Equal("https://jarvis.test/mcp",metadata.GetProperty("resource").GetString());
+        Assert.Equal("https://jarvis.test/",metadata.GetProperty("authorization_servers")[0].GetString());
+        var discovery=await admin.GetFromJsonAsync<JsonElement>("/.well-known/oauth-authorization-server");
+        Assert.Equal("https://jarvis.test/",discovery.GetProperty("issuer").GetString());
     }
     [Fact] public async Task Current_admin_cannot_delete_self()
     {
@@ -57,6 +67,17 @@ public sealed class AccessTests
         Assert.Equal(first.GetProperty("client_id").GetString(),second.GetProperty("client_id").GetString());
     }
     [Fact] public void Production_does_not_allow_plain_http() => Assert.Throws<InvalidOperationException>(() => new JarvisOptions{PublicOrigin="http://localhost:18765"}.Validate(false));
+    [Theory]
+    [InlineData("http://192.0.2.10")]
+    [InlineData("http://localhost:18765")]
+    [InlineData("https://192.0.2.10/agent/connect")]
+    [InlineData("https://192.0.2.10/?query=value")]
+    [InlineData("https://192.0.2.10/#fragment")]
+    [InlineData("https://user:password@192.0.2.10")]
+    [InlineData("")]
+    [InlineData("/agent/connect")]
+    public void Production_rejects_invalid_agent_origins(string agentOrigin) =>
+        Assert.Throws<InvalidOperationException>(() => new JarvisOptions{PublicOrigin="https://jarvis.test",AgentOrigin=agentOrigin}.Validate(false));
     [Theory]
     [InlineData("http://127.0.0.1/")]
     [InlineData("http://localhost/callback")]
