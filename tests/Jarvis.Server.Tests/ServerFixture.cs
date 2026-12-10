@@ -8,13 +8,16 @@ public sealed class ServerFixture : WebApplicationFactory<Program>
 {
     public const string AdminEmail = "admin@example.test";
     public const string Password = "Jarvis-Test-Only-42!";
-    public string Root { get; } = Path.Combine(Path.GetTempPath(),"jarvis-server-test-"+Guid.NewGuid());
+    public string Root { get; }
+    private readonly bool _ownsRoot;
     private readonly Dictionary<string,string?> _old = new();
-    public ServerFixture(string? agentOrigin = null)
+    public ServerFixture(string? agentOrigin = null, string publicOrigin = "https://jarvis.test", string? dataDirectory = null)
     {
+        _ownsRoot = dataDirectory is null;
+        Root = dataDirectory ?? Path.Combine(Path.GetTempPath(),"jarvis-server-test-"+Guid.NewGuid());
         Directory.CreateDirectory(Root);
         Set("ASPNETCORE_ENVIRONMENT","Development"); Set("Jarvis__DataDirectory",Root);
-        Set("Jarvis__PublicOrigin","https://jarvis.test"); Set("Bootstrap__AdminEmail",AdminEmail); Set("Bootstrap__AdminPassword",Password);
+        Set("Jarvis__PublicOrigin",publicOrigin); Set("Bootstrap__AdminEmail",AdminEmail); Set("Bootstrap__AdminPassword",Password);
         Set("Jarvis__AgentOrigin",agentOrigin);
         Set("Jarvis__OAuthRedirectUris__0","https://client.example/callback"); Set("JARVIS_CONFIG_PATH",null);
         // Native clients: GitHub Copilot listens on http://127.0.0.1:{port}/ and Claude Code on http://localhost:{port}/callback.
@@ -34,6 +37,6 @@ public sealed class ServerFixture : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if(disposing){foreach(var entry in _old)Environment.SetEnvironmentVariable(entry.Key,entry.Value);try{Directory.Delete(Root,true);}catch(IOException){}}
+        if(disposing){foreach(var entry in _old)Environment.SetEnvironmentVariable(entry.Key,entry.Value);if(_ownsRoot)try{Directory.Delete(Root,true);}catch(IOException){}}
     }
 }

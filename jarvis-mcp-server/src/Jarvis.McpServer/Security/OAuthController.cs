@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using Jarvis.McpServer.Infrastructure;
 using Microsoft.AspNetCore;
@@ -136,10 +135,8 @@ public sealed class OAuthController(AppDbContext db, JarvisOptions options, IOpe
             return BadRequest(new { error = "invalid_client_metadata" });
         // An exact callback set identifies a public client. A caller cannot create unlimited records by changing display names.
         // A native client is identified by its approving entries, not by the port it happens to listen on.
-        var callbacks = approved.Select(entry => entry!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        var fingerprint = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            string.Join("\n", callbacks)))).ToLowerInvariant();
-        var clientId = "jarvis_" + fingerprint;
+        var callbacks = approved.Select(entry => entry!).Distinct(StringComparer.Ordinal).ToArray();
+        var clientId = OAuthClientRegistration.GetClientId(callbacks);
         var existing = await clients.FindByClientIdAsync(clientId, ct);
         if (existing is null)
         {

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Jarvis.McpServer.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
@@ -18,6 +19,9 @@ public static class DatabaseBootstrap
         if (created) { db.Schema.Add(new SchemaInfo { Id = 1, Version = CurrentSchemaVersion }); await db.SaveChangesAsync(); }
         await MigrateSchemaAsync(db);
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+        await OAuthClientRegistration.ReconcileResourcePermissionsAsync(
+            scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>(),
+            scope.ServiceProvider.GetRequiredService<JarvisOptions>());
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         if (!await db.Users.AnyAsync(x => x.Role == "admin" && x.Status == "active"))
         {

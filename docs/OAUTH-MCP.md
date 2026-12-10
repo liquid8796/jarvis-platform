@@ -10,7 +10,7 @@ Regression coverage also checks paused Agents, deleted accounts, malformed Agent
 
 ## ChatGPT plugin setup
 
-MCP URL: `https://jarvis-mcp.158.180.59.36.sslip.io/mcp` for the current OCI deployment.
+MCP URL: `https://jarvis-mcp.auto-hh3d.online/mcp` for the current OCI deployment.
 Keep Authentication set to **OAuth**. In **Advanced OAuth settings**, use **Dynamic Client Registration (DCR)**.
 The existing DCR endpoint is `/connect/register`; discovery now advertises it explicitly.
 Use token endpoint authentication method **none** for this public client; this does not disable OAuth.
@@ -85,6 +85,12 @@ Protected-resource metadata also lists `offline_access` beside `mcp:tools`. A cl
 the advertised resource scopes, as the MCP TypeScript SDK 1.x does, then receives a refresh token instead
 of having to sign in again each time the 10-minute access token expires.
 
+If `Jarvis:PublicOrigin` changes, Jarvis 1.0.121 and later update the `/mcp` resource permission at
+startup for existing DCR clients whose callbacks are still approved. Before this fix, a client reusing
+its ID could get OpenIddict `ID2192` before Jarvis sign-in, even when it requested the new URL.
+Start a fresh sign-in against the current MCP URL. You do not need to delete the client registration
+or rotate credentials. Callback approval, PKCE and device consent still apply.
+
 ## Choosing a computer in ChatGPT
 
 1. Enroll each PC under the same Jarvis account and give it a distinct name. In each Agent’s **Connection center**, enter the matching Device ID and enrollment token, then choose **Save & connect**. Confirm both computers show **Online** in Jarvis Control. If an enrollment shows **Not connected yet**, check the credentials on that PC. Use **Devices → Manage → Rotate token** on that enrollment if its token is lost or expired.
@@ -124,7 +130,7 @@ Initialize-based clients advertise `tools.listChanged=true` and can refresh dire
 ## Verification
 
 ```powershell
-.\scripts\Verify-OAuthDiscovery.ps1 -Origin 'https://jarvis-mcp.158.180.59.36.sslip.io' -ExpectedVersion '1.0.21'
+.\scripts\Verify-OAuthDiscovery.ps1 -Origin 'https://jarvis-mcp.auto-hh3d.online' -ExpectedVersion '1.0.121'
 ```
 
 This uses only public GET requests to check metadata/TLS. It creates no clients/tokens and does not call /mcp.

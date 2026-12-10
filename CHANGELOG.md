@@ -1,3 +1,7 @@
+## 1.0.121 - 2026-12-10
+
+- Fix OpenIddict `ID2192` when GitHub Copilot or another registered MCP client signs in after the Jarvis public URL changes. Rebind existing DCR clients to the current `/mcp` resource at startup without changing client IDs, callbacks or device consent requirements.
+
 ## 1.0.120 - 2026-12-04
 
 - Allow a separate `Jarvis:AgentOrigin` for the Server URL returned during device enrollment and token rotation, including direct HTTPS IP addresses. Omitted configuration preserves the existing public origin. Validate both origins without changing the web/OAuth issuer, protected resource, device credentials or Agent TLS verification.
