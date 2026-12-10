@@ -1,3 +1,8 @@
+## 1.0.122 - 2026-12-10
+
+- Document the verified current OCI `jarvis01` IP, SSH username/key location, pinned host-key fingerprint and strict connection commands for future sessions; update Liquid's local `known_hosts` entry for the new IP without disabling host-key checking.
+- Clarify that production uses the existing systemd system-service promotion workflow, not the separate user-service first-install script. Documentation/version-only change; production MCP server stays on 1.0.121 without redeployment.
+
 ## 1.0.121 - 2026-12-10
 
 - Fix OpenIddict `ID2192` when GitHub Copilot or another registered MCP client signs in after the Jarvis public URL changes. Rebind existing DCR clients to the current `/mcp` resource at startup without changing client IDs, callbacks or device consent requirements.

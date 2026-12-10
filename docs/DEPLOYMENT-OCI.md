@@ -1,6 +1,49 @@
 # OCI deployment runbook — shared VM safety
 
-**No deployment was performed for this source delivery.** The provided archive supplied SSH keys but no host/IP, SSH username/port or trusted host fingerprint. The execution environment also lacked an SSH client and .NET SDK. No key content was printed or included in this source package. Do not paste private keys into chat or source.
+## Current production VM connection
+
+Verified on 2026-12-10 from the authorized Windows PC **Liquid**. These are connection identifiers, **not credentials**. If the VM is replaced, or its host key changes, revalidate the new host identity from a separate trusted Oracle Cloud channel before connecting.
+
+| Field | Verified value |
+| --- | --- |
+| VM / OS user | `jarvis01` / `ubuntu` |
+| Current OCI public IPv4 | **`150.230.158.192`** (replaces the old IP for this VM) |
+| SSH port / VM architecture | `22` / `aarch64` (`linux-arm64`) |
+| Liquid SSH private-key **location only** | `$env:USERPROFILE\.ssh\jarvis_oci_ed25519` (on Liquid: `C:\Users\Liquid\.ssh\jarvis_oci_ed25519`) |
+| Liquid known-hosts file | `$env:USERPROFILE\.ssh\known_hosts` |
+| Trusted ED25519 host-key fingerprint | `SHA256:aSUGc4N06tgaNMRu3kweOh6OIRnQFjEhwCtahYR4P+k` |
+| Public MCP/OAuth origin | `https://jarvis-mcp.auto-hh3d.online` |
+| HTTPS Agent origin | `https://150.230.158.192` |
+| Local server listener | `http://127.0.0.1:18765` (do not expose publicly) |
+| systemd unit | **system** `jarvis-mcp-server.service` (runs as `ubuntu`) |
+| Release root | `/opt/jarvis-mcp-server/releases/` |
+| Private configuration (never commit) | `/etc/jarvis-mcp-server/server.private.json` |
+| Persistent data | `/home/ubuntu/.local/share/jarvis-mcp-server/data` |
+| Promotion command on VM | `/usr/local/sbin/jarvis-mcp-promote` |
+
+The same **ED25519** host key was previously trusted on Liquid as `158.180.59.36` and `92.5.130.32`. It was observed again on `150.230.158.192`, fingerprint matched, and the existing public key was pinned to the new IP in Liquid's `known_hosts` on 2026-12-10. This is historical verification, **not** permission to accept unknown changed keys. Do not use `StrictHostKeyChecking=no`, `UserKnownHostsFile=/dev/null`, or blindly trust `ssh-keyscan` results.
+
+From **Liquid PowerShell**, with the already-pinned `known_hosts` entry:
+
+```powershell
+$key = Join-Path $env:USERPROFILE '.ssh\jarvis_oci_ed25519'
+$knownHosts = Join-Path $env:USERPROFILE '.ssh\known_hosts'
+ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes `
+  -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 `
+  -o "UserKnownHostsFile=$knownHosts" ubuntu@150.230.158.192
+
+# Safe read-only verification (same SSH arguments):
+ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes `
+  -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 `
+  -o "UserKnownHostsFile=$knownHosts" ubuntu@150.230.158.192 `
+  'hostname; uname -m; systemctl is-active jarvis-mcp-server; curl -fsS http://127.0.0.1:18765/health'
+```
+
+If using a **different machine or chat session**, first select and open **Liquid** explicitly in Jarvis, then inspect the current local `known_hosts` and key file. Other PCs may not have this private key or pinned host entry. When the IP changes again, compare the presented host public key against independently verified OCI instance identity; only then add the new IP to `known_hosts`. Do not copy the private key into the repository, a chat, or a deployment archive.
+
+**Existing production deployment:** This is **not** the fresh user-service setup implemented by `scripts/Deploy-Oci.ps1`. Build and test the ARM64 artifact, back up the live SQLite database using SQLite's online backup API (not a plain copy of an active WAL database), and encrypt/restrict backups of OAuth PFX, private JSON and Data Protection keys. Upload the archive over verified SSH, check SHA256, then invoke the installed `jarvis-mcp-promote <archive> <sha256> <version>` as `ubuntu` (it uses narrowly scoped sudo) to update **only** the existing system unit. Verify `/health` reports the new version, OAuth discovery, authenticated MCP endpoint, service journal, and retention of the previous release. Preserve all private production configuration and unrelated services. See [Backup, rollback and cleanup](#backup-rollback-and-cleanup).
+
+The last verified production MCP binary on 2026-12-10 was **1.0.121** (release `1.0.121-20261210053205`, Git commit `7966850`); the repository's next **documentation-only** version increment does **not** mean OCI was deployed to that version. Always re-check live `/health` rather than assuming repository version equals production.
 
 ## Before any write
 

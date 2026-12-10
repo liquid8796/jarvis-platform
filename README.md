@@ -1,4 +1,6 @@
-# Jarvis Control - 1.0.119
+# Jarvis Control - 1.0.122
+
+**Current OCI production connection:** See [OCI deployment runbook](docs/DEPLOYMENT-OCI.md#current-production-vm-connection) for the verified `jarvis01` address (`150.230.158.192`), Windows SSH key location, pinned host-key fingerprint, strict SSH command, and existing system-service deployment workflow. Keep private keys, passwords, and server configuration outside Git.
 
 **Dùng nhiều PC trong ChatGPT.** Enroll từng PC trong cùng tài khoản Jarvis rồi kết nối từng Agent bằng đúng Device ID và token của máy đó. Kết nối lại OAuth trong ChatGPT và chọn **All my enabled devices (current and future)**. Trong hai chat riêng, bạn có thể yêu cầu “Dùng máy Liquid” và “Dùng máy Chubb”. Xem [hướng dẫn chọn thiết bị](docs/OAUTH-MCP.md#choosing-a-computer-in-chatgpt).
 
