@@ -72,6 +72,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         Connection.SessionProcessCountProvider = _processes.RunningForSession;
         Connection.SessionStopped += StopSessionOwnedActivity;
         _inventory.BrowserSessionStopRequested += StopBrowserSession;
+        _inventory.ComputerUseEmergencyStop += EmergencyStopFromDesktop;
 
         var agentVersion = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0);
         _plugins = new PluginRuntimeBootstrap(pluginDirectory ?? System.IO.Path.Combine(root, "plugins"),
@@ -133,6 +134,11 @@ public sealed class AgentRuntime : IAsyncDisposable
     }
     public void Arm() => Gate.Arm();
     public void Pause() { Connection.Pause(); StopAllOwnedActivity(); }
+    private void EmergencyStopFromDesktop(string reason)
+    {
+        _audit.Write("COMPUTER_USE_EMERGENCY_STOP", "computer", reason);
+        Pause();
+    }
     private void StopAllOwnedActivity() { _processes.StopAll(); _inventory.Pause(); }
     private void StopTransientActivity()
     {
@@ -151,6 +157,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         if (_connectionTask is not null) try { await _connectionTask.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception) { }
         try { await Task.WhenAll(_sessionCleanup.Values).WaitAsync(TimeSpan.FromSeconds(6)); } catch (Exception) { }
         _inventory.BrowserSessionStopRequested -= StopBrowserSession;
+        _inventory.ComputerUseEmergencyStop -= EmergencyStopFromDesktop;
         _pluginLifecycleBinding.Dispose(); _plugins.Dispose(); _artifacts.Dispose(); _threadInteractions.Dispose(); _threads.Dispose(); _processes.Dispose(); _inventory.Dispose(); _audit.Dispose(); _stop.Dispose();
     }
 }

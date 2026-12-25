@@ -111,7 +111,7 @@ OAuth clients use the standard MCP tools `agent_task_create`, `agent_task_plan`,
 
 ## Codex-compatible agent capability IDs
 
-The selected device may advertise these consolidated tools through `/mcp` and `agent_task_tools`: `source.apply_patch` (`apply_patch`), `image.view_image` (`view_image`), `unified_exec.exec_command` (`exec_command`), `unified_exec.write_stdin` (`write_stdin`), and `computer_use.computer_use` (`computer_use`). The legacy mutating filesystem, shell, process-job, and public `computer.*` descriptors are not emitted by Agent version 1.0.89. Existing MCP sessions receive the normal catalog-change notification and can also discover the new IDs through `jarvis__tool_search`.
+The selected device may advertise these consolidated tools through `/mcp` and `agent_task_tools`: `source.apply_patch` (`apply_patch`), `image.view_image` (`view_image`), `unified_exec.exec_command` (`exec_command`), `unified_exec.write_stdin` (`write_stdin`), and `computer_use.computer_use` (`computer_use`). The legacy mutating filesystem, shell, process-job, and public `computer.*` descriptors are not emitted by Agent version 1.0.89. Existing MCP sessions receive the normal catalog-change notification and can also discover the new IDs through `jarvis__tool_search`. Agent 1.0.123 extends the `computer_use` schema (batches, selectors, screen scope, `find`, `zoom`, `watch`, `wait_for`, annotations); the server forwards the descriptor unchanged, so no server upgrade is required. See [Computer Use V3](COMPUTER-USE.md).
 
 ## Tool Catalog lifecycle - 1.0.90
 

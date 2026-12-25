@@ -24,6 +24,9 @@ public sealed class ToolInventory : IDisposable
     public event Action<string>? BrowserSessionStopRequested;
     private readonly TeachController? _teach;
     private readonly ComputerStateTracker _computerStates = new();
+    private readonly CodexComputerUseTool _computerUse;
+    /// <summary>The user pressed Esc twice while computer_use was driving the desktop.</summary>
+    public event Action<string>? ComputerUseEmergencyStop;
     public IReadOnlyList<IAgentTool> Tools { get; }
     public ToolInventory(IUserQuestions questions, IArtifactSink artifacts, Func<Window?>? mainWindow = null, string? settingsRoot = null,
         IBrowserRuntimeClient? browserRuntime = null)
@@ -46,11 +49,9 @@ public sealed class ToolInventory : IDisposable
         var vendorComputerTools = ComputerUseTools.Create(settings, _teach);
         IAgentTool InternalComputer(string name) => new LegacyToolAdapter(
             vendorComputerTools.Single(tool => tool.Name == name), "computer", questions, artifacts, root);
-        tools.Add(new CodexComputerUseTool(
-            settings,
-            new ComputerUseService(() => settings.Current),
-            InternalComputer("request_access"),
-            InternalComputer("open_application")));
+        _computerUse = new CodexComputerUseTool(settings, InternalComputer("request_access"), InternalComputer("open_application"));
+        _computerUse.EmergencyStopRequested += reason => ComputerUseEmergencyStop?.Invoke(reason);
+        tools.Add(_computerUse);
         _browserTools = new SessionBrowserToolSet(_browser, _computerStates);
         tools.AddRange(_browserTools.Tools);
         _imageGen = new ImageGenerationToolSet(Path.Combine(root, "imagegen"),
@@ -81,10 +82,11 @@ public sealed class ToolInventory : IDisposable
         _rea.StopSession(identity.SessionId);
         _babylonEditor.StopSession(identity.SessionId);
         _computerStates.Invalidate(identity.SessionId);
+        _computerUse.ClearAnnotations(identity.SessionId);
         if (close) _fileObservations.Forget(identity);
         try { await _browserTools.StopSessionAsync(identity, close, ct); }
         finally { if (close) _computerStates.InvalidateAll(); }
     }
-    public void Pause() { _imageGen.Jobs.Pause(); _unity.Pause(); _blender.Pause(); _rea.Pause(); _babylonEditor.Pause(); _computerStates.InvalidateAll(); _teach?.End(); }
-    public void Dispose() { Pause(); _imageGen.Dispose(); _unity.Dispose(); _blender.Dispose(); _rea.Dispose(); _babylonEditor.Dispose(); _browser.Dispose(); }
+    public void Pause() { _imageGen.Jobs.Pause(); _unity.Pause(); _blender.Pause(); _rea.Pause(); _babylonEditor.Pause(); _computerStates.InvalidateAll(); _computerUse.ClearAnnotations(null); _teach?.End(); }
+    public void Dispose() { Pause(); _imageGen.Dispose(); _unity.Dispose(); _blender.Dispose(); _rea.Dispose(); _babylonEditor.Dispose(); _computerUse.Dispose(); _browser.Dispose(); }
 }

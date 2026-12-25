@@ -1,8 +1,14 @@
-# Jarvis Control - 1.0.122
+# Jarvis Control - 1.0.123
 
 **Current OCI production connection:** See [OCI deployment runbook](docs/DEPLOYMENT-OCI.md#current-production-vm-connection) for the verified `jarvis01` address (`150.230.158.192`), Windows SSH key location, pinned host-key fingerprint, strict SSH command, and existing system-service deployment workflow. Keep private keys, passwords, and server configuration outside Git.
 
 **Dùng nhiều PC trong ChatGPT.** Enroll từng PC trong cùng tài khoản Jarvis rồi kết nối từng Agent bằng đúng Device ID và token của máy đó. Kết nối lại OAuth trong ChatGPT và chọn **All my enabled devices (current and future)**. Trong hai chat riêng, bạn có thể yêu cầu “Dùng máy Liquid” và “Dùng máy Chubb”. Xem [hướng dẫn chọn thiết bị](docs/OAUTH-MCP.md#choosing-a-computer-in-chatgpt).
+
+## Computer Use V3: fast, collaborative desktop control (1.0.123)
+
+`computer_use` is rebuilt around OpenAI Skydive's ideas within MCP's request/response model. One `batch` call runs up to 50 steps with live UI Automation selectors, `wait_for` conditions and per-step safety guards, and returns an `effect` summary plus an optional fresh observation, so one round trip replaces many. Screenshots arrive once, as a downscaled JPEG addressed in screenshot pixels, instead of a full-resolution PNG repeated as base64 text; accessibility trees come from one cached UI Automation call per window in a compact indented format. Against a 1600×1000 out-of-process window, a screenshot observation dropped from 147 ms and 172 753 text characters to 37 ms and 566 characters, and a full observation from 1 483 ms and 247 965 characters to 832 ms and 21 056 characters.
+
+New capabilities: whole-display observation (`get_screen_state`, ungranted windows masked), `find`, `zoom`, `watch` filmstrips, set-of-marks screenshots, window management, clipboard steps, full drag paths, richer keys, speed profiles and on-screen annotations that never appear in screenshots. Observations no longer activate the window and UI Automation actions send no pointer or keyboard input, menus and popups are captured, and activation works from a background Agent. The user stays in control: their own mouse or keyboard interrupts a run, Esc twice pauses Jarvis, and irreversible-looking actions show a cancellable countdown. Grants, denied apps, Arm/Pause, approvals and integrity limits are unchanged, and clipboard and system-shortcut grants are now requested when needed. See [Computer Use V3](docs/COMPUTER-USE.md). Agent-only change; the MCP server forwards the new schema unchanged.
 
 ## Synchronized permanent session deletion (1.0.103)
 

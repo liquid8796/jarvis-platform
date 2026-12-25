@@ -1,5 +1,9 @@
 # Computer Use Observation V2
 
+> Superseded in 1.0.123 by [Computer Use V3](COMPUTER-USE.md). The observation-binding rules below still apply. Capture
+> strategy, coordinate scaling (coordinates are now screenshot pixels), accessibility output format, batches and the
+> user-takeover behaviour are described in the V3 guide.
+
 Version 1.0.92 makes desktop input depend on the exact visual/accessibility state that justified it. The public tool remains `computer_use` with canonical ID `computer_use.computer_use`.
 
 ## Observe
