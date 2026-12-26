@@ -204,6 +204,27 @@ internal static class FrameCapture
         }
     }
 
+    /// <summary>
+    /// A thin red crosshair where the last pointer action landed, with a gap so the exact pixel stays visible; lets the
+    /// model see whether a click hit what it meant to.
+    /// </summary>
+    public static void DrawPointer(Bitmap image, Point at)
+    {
+        if (at.X < 0 || at.Y < 0 || at.X >= image.Width || at.Y >= image.Height) return;
+        using var graphics = Graphics.FromImage(image);
+        graphics.SmoothingMode = SmoothingMode.None;
+        using var halo = new Pen(Color.FromArgb(200, 255, 255, 255), 3);
+        using var line = new Pen(Color.FromArgb(240, 239, 68, 68), 1);
+        const int gap = 3, arm = 8;
+        foreach (var pen in new[] { halo, line })
+        {
+            graphics.DrawLine(pen, at.X - gap - arm, at.Y, at.X - gap, at.Y);
+            graphics.DrawLine(pen, at.X + gap, at.Y, at.X + gap + arm, at.Y);
+            graphics.DrawLine(pen, at.X, at.Y - gap - arm, at.X, at.Y - gap);
+            graphics.DrawLine(pen, at.X, at.Y + gap, at.X, at.Y + gap + arm);
+        }
+    }
+
     /// <summary>Tiles frames captured over time into one image so the model can see what happened between them.</summary>
     public static Bitmap Filmstrip(IReadOnlyList<Bitmap> frames, IReadOnlyList<long> offsets, int maxWidth)
     {
@@ -237,9 +258,27 @@ internal static class FrameCapture
 /// </summary>
 internal static class CaptureMask
 {
+    /// <summary>
+    /// Password managers and the Windows credential prompt. Their windows are always masked and never targeted, whatever
+    /// the grants say: what they show is exactly what must never reach a model.
+    /// </summary>
+    private static readonly HashSet<string> SecretApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "1password", "bitwarden", "keepass", "keepassxc", "dashlane", "lastpass", "protonpass", "enpass", "roboform", "nordpass",
+        "keeper", "keeperpasswordmanager", "credentialuibroker"
+    };
+
+    public static bool IsSecretApp(string app) =>
+        SecretApps.Contains(Path.GetFileNameWithoutExtension(app).Replace(" ", "", StringComparison.Ordinal));
+
+    /// <summary>A secret app's window, or Control Panel's Credential Manager (an Explorer window).</summary>
+    public static bool IsSecretWindow(nint handle, string app) =>
+        IsSecretApp(app) || (app.Equals("explorer", StringComparison.OrdinalIgnoreCase) &&
+            DesktopWindows.Title(handle).Contains("Credential Manager", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>True when a screenshot shows this application unmasked.</summary>
     public static bool Shows(UiSettings settings, string? sessionId, string app) =>
-        !ComputerUseAppPolicy.IsDenied(settings, app) &&
+        !IsSecretApp(app) && !ComputerUseAppPolicy.IsDenied(settings, app) &&
         (!settings.RequireComputerUseGrants || ComputerUseGrants.GrantedTier(settings, sessionId, app) is not null);
 
     /// <summary>Jarvis' own overlay; click-through windows of other processes are masked like any other window.</summary>
@@ -252,8 +291,7 @@ internal static class CaptureMask
 
     public static int Apply(Bitmap capture, Rectangle region, UiSettings settings, string? sessionId)
     {
-        if (!settings.RequireComputerUseGrants && settings.ComputerUseDeniedApps.Count == 0) return 0;
-        var windows = new List<(nint Handle, Rectangle Bounds)>();
+        var windows = new List<(nint Handle, Rectangle Bounds, bool Mask)>();
         CuNative.EnumWindows((handle, _) =>
         {
             if (!CuNative.IsWindowVisible(handle) || CuNative.IsIconic(handle) || DesktopWindows.IsCloaked(handle)) return true;
@@ -262,12 +300,17 @@ internal static class CaptureMask
             try
             {
                 var bounds = DesktopWindows.VisibleBounds(handle);
-                if (bounds.Width > 0 && bounds.Height > 0 && bounds.IntersectsWith(region)) windows.Add((handle, bounds));
+                if (bounds.Width <= 0 || bounds.Height <= 0 || !bounds.IntersectsWith(region)) return true;
+                string? app;
+                try { app = DesktopWindows.AppFor(handle); }
+                catch (ArgumentException) { app = null; }
+                windows.Add((handle, bounds, app is not null && (!Shows(settings, sessionId, app) || IsSecretWindow(handle, app))));
             }
             catch (InvalidOperationException) { }
             return true;
         }, 0);
-        if (windows.Count == 0) return 0;
+        // Most captures mask nothing; only then is the copy of the frame needed.
+        if (!windows.Any(window => window.Mask)) return 0;
         using var original = (Bitmap)capture.Clone();
         using var graphics = Graphics.FromImage(capture);
         using var mask = new SolidBrush(Color.FromArgb(60, 60, 66));
@@ -275,14 +318,11 @@ internal static class CaptureMask
         var maskedRects = new List<Rectangle>();
         for (var i = windows.Count - 1; i >= 0; i--)
         {
-            var (handle, bounds) = windows[i];
+            var (_, bounds, masked) = windows[i];
             bounds.Intersect(region);
             if (bounds.Width <= 0 || bounds.Height <= 0) continue;
             var target = new Rectangle(bounds.X - region.X, bounds.Y - region.Y, bounds.Width, bounds.Height);
-            string? app;
-            try { app = DesktopWindows.AppFor(handle); }
-            catch (ArgumentException) { app = null; }
-            if (app is not null && !Shows(settings, sessionId, app))
+            if (masked)
             {
                 graphics.FillRectangle(mask, target);
                 visibleMask.Union(target);

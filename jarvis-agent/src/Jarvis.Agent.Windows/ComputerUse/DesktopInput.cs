@@ -246,7 +246,7 @@ internal static class DesktopInput
     public static void ButtonUp(MouseButton button)
     {
         using var dpi = DpiScope.Enter();
-        Send(MouseEvent(CursorPosition(), Flags(button).Up));
+        TrySend(MouseEvent(CursorPosition(), Flags(button).Up));
         lock (HeldSync) HeldButtons.Remove(button);
     }
 
@@ -303,7 +303,7 @@ internal static class DesktopInput
         }
         finally
         {
-            Send(MouseEvent(path[^1], up));
+            TrySend(MouseEvent(path[^1], up));
             lock (HeldSync) HeldButtons.Remove(button);
             ReleaseKeys(modifiers);
         }
@@ -325,36 +325,61 @@ internal static class DesktopInput
         finally { ReleaseKeys(keys); }
     }
 
-    public static void TypeText(string text, SpeedProfile speed, CancellationToken ct, Action? guard = null)
+    /// <summary>
+    /// The gap between paced characters. Windows 11 Notepad (and other TSF-based editors) reorders and drops characters
+    /// that arrive faster: measured exact 3/3 at ~15 ms per character and 0/3 at 8 ms or less, while WPF, Chromium and
+    /// Win32 EDIT controls took 32-character bursts exactly.
+    /// </summary>
+    public const int PacedGapMs = 15;
+
+    /// <summary>
+    /// Types text. <paramref name="paced"/> sends one character (grapheme) per SendInput call with
+    /// <see cref="PacedGapMs"/> between them; otherwise characters go in bursts. <paramref name="guard"/> runs before each
+    /// burst or key with the number of characters already typed, so a takeover or focus change stops typing at once.
+    /// Newlines press Enter, or Shift+Enter with <paramref name="softNewlines"/> (web fields, where Enter can send).
+    /// </summary>
+    public static int TypeText(string text, SpeedProfile speed, CancellationToken ct, Action<int>? guard = null, bool paced = false,
+        bool softNewlines = false)
     {
         var batch = new List<CuNative.Input>(64);
+        var typed = 0;
+        var pending = 0;
         void Flush()
         {
             if (batch.Count == 0) return;
-            guard?.Invoke();
+            guard?.Invoke(typed);
             Send([.. batch]);
             batch.Clear();
+            typed += pending;
+            pending = 0;
         }
-        for (var i = 0; i < text.Length; i++)
+        var elements = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+        while (elements.MoveNext())
         {
             ct.ThrowIfCancellationRequested();
-            var c = text[i];
-            if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') continue;
-            if (c is '\n' or '\r' or '\t')
+            var element = (string)elements.Current;
+            if (element is "\r\n" or "\n" or "\r" or "\t")
             {
                 Flush();
-                guard?.Invoke();
-                PressChord([new KeySpec(c == '\t' ? (ushort)0x09 : (ushort)0x0D, false)], 0, ct);
+                guard?.Invoke(typed);
+                if (element == "\t") PressChord([new KeySpec(0x09, false)], 0, ct);
+                else if (softNewlines) PressChord([new KeySpec(0x10, false), new KeySpec(0x0D, false)], 0, ct);
+                else PressChord([new KeySpec(0x0D, false)], 0, ct);
+                typed += element.Length;
             }
             else
             {
-                batch.Add(KeyboardEvent(0, c, KeyUnicode));
-                batch.Add(KeyboardEvent(0, c, KeyUnicode | KeyUp));
+                foreach (var unit in element)
+                {
+                    batch.Add(KeyboardEvent(0, unit, KeyUnicode));
+                    batch.Add(KeyboardEvent(0, unit, KeyUnicode | KeyUp));
+                }
+                pending += element.Length;
             }
-            if (speed.TypeDelayMs > 0)
+            if (speed.TypeDelayMs > 0 || paced)
             {
                 Flush();
-                Thread.Sleep(speed.TypeDelayMs);
+                Thread.Sleep(Math.Max(speed.TypeDelayMs, paced ? PacedGapMs : 0));
             }
             else if (batch.Count >= 64)
             {
@@ -363,7 +388,17 @@ internal static class DesktopInput
             }
         }
         Flush();
+        return typed;
     }
+
+    /// <summary>Focus window classes measured to take burst typing exactly (WPF, Chromium and Electron, Win32 EDIT and WinForms).</summary>
+    public static bool BurstSafe(string? focusClass) => focusClass is not null &&
+        (focusClass == "Chrome_RenderWidgetHostHWND" || focusClass.StartsWith("HwndWrapper[", StringComparison.Ordinal) ||
+         focusClass.Equals("Edit", StringComparison.OrdinalIgnoreCase) || focusClass.Contains(".EDIT.", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Browser engines whose page fields may send or submit on Enter; newlines go in as Shift+Enter there.</summary>
+    public static bool WebField(string? focusClass) =>
+        focusClass is "Chrome_RenderWidgetHostHWND" or "MozillaWindowClass";
 
     private static readonly object PasteSync = new();
     private static (string? Original, string Placed, long Version)? _pendingRestore;
@@ -475,8 +510,8 @@ internal static class DesktopInput
             HeldButtons.Clear();
         }
         using var dpi = DpiScope.Enter();
-        foreach (var key in keys) Send(KeyboardEvent(key.Vk, '\0', (key.Extended ? KeyExtended : 0) | KeyUp));
-        foreach (var button in buttons) Send(MouseEvent(CursorPosition(), Flags(button).Up));
+        foreach (var key in keys) TrySend(KeyboardEvent(key.Vk, '\0', (key.Extended ? KeyExtended : 0) | KeyUp));
+        foreach (var button in buttons) TrySend(MouseEvent(CursorPosition(), Flags(button).Up));
     }
 
     /// <summary>
@@ -485,7 +520,7 @@ internal static class DesktopInput
     /// window the user is in.
     /// </summary>
     public static void TapForForegroundUnlock() =>
-        Send(KeyboardEvent(0xB9, '\0', 0), KeyboardEvent(0xB9, '\0', KeyUp));
+        TrySend(KeyboardEvent(0xB9, '\0', 0), KeyboardEvent(0xB9, '\0', KeyUp));
 
     private static void PressKeys(IReadOnlyList<KeySpec> keys)
     {
@@ -500,9 +535,33 @@ internal static class DesktopInput
     {
         for (var i = keys.Count - 1; i >= 0; i--)
         {
-            Send(KeyboardEvent(keys[i].Vk, '\0', (keys[i].Extended ? KeyExtended : 0) | KeyUp));
+            TrySend(KeyboardEvent(keys[i].Vk, '\0', (keys[i].Extended ? KeyExtended : 0) | KeyUp));
             lock (HeldSync) HeldKeys.Remove(keys[i]);
         }
+    }
+
+    private static readonly (ushort Vk, string Name)[] Modifiers =
+    [
+        (0xA0, "left Shift"), (0xA1, "right Shift"), (0xA2, "left Ctrl"), (0xA3, "right Ctrl"),
+        (0xA4, "left Alt"), (0xA5, "right Alt"), (0x5B, "left Windows"), (0x5C, "right Windows")
+    ];
+
+    /// <summary>
+    /// A modifier the user is physically holding (keys Jarvis itself holds are left out), or null. Jarvis' clicks and
+    /// keys would combine with it into another shortcut, so input waits for the user to let go.
+    /// </summary>
+    public static string? UserHeldModifier()
+    {
+        HashSet<ushort> ours;
+        lock (HeldSync) ours = HeldKeys.Select(key => key.Vk).ToHashSet();
+        foreach (var (vk, name) in Modifiers)
+        {
+            if (ours.Contains(vk) || ours.Contains(Generic(vk))) continue;
+            if ((CuNative.GetAsyncKeyState(vk) & 0x8000) != 0) return name;
+        }
+        return null;
+
+        static ushort Generic(ushort vk) => vk switch { 0xA0 or 0xA1 => 0x10, 0xA2 or 0xA3 => 0x11, 0xA4 or 0xA5 => 0x12, _ => vk };
     }
 
     private static (uint Down, uint Up) Flags(MouseButton button) => button switch
@@ -551,9 +610,18 @@ internal static class DesktopInput
         }
     };
 
+    /// <summary>
+    /// Sends input and fails when Windows accepts fewer events than given: UIPI (an elevated window in front), a secure
+    /// desktop (UAC, lock screen) or another blocker. Whatever is held is let go before the error is raised.
+    /// </summary>
     private static void Send(params CuNative.Input[] inputs)
     {
-        if (inputs.Length == 0) return;
-        _ = CuNative.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<CuNative.Input>());
+        if (inputs.Length == 0 || TrySend(inputs)) return;
+        ReleaseAll();
+        throw new Jarvis.Protocol.AgentRequestException("INPUT_BLOCKED",
+            "Windows did not accept Jarvis' input (an administrator window, a UAC prompt or the lock screen may be in front). Nothing more was sent; observe again.");
     }
+
+    private static bool TrySend(params CuNative.Input[] inputs) =>
+        inputs.Length == 0 || CuNative.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<CuNative.Input>()) == inputs.Length;
 }

@@ -22,6 +22,9 @@ public sealed record ComputerUseObservation<TElement>(
     /// <summary>Coarse visual signature of the frame, used to detect content changes before coordinate input.</summary>
     public byte[]? Signature { get; init; }
 
+    /// <summary>How the screenshot was captured ("screen" copy or "print_window"); later checks must capture the same way.</summary>
+    public string? Backend { get; init; }
+
     public System.Drawing.Size ImageSize => new(
         Math.Max(1, (int)Math.Round(Frame.Width * Scale)), Math.Max(1, (int)Math.Round(Frame.Height * Scale)));
 
@@ -61,7 +64,7 @@ public sealed class ComputerUseObservationStore<TElement>
 
     public ComputerUseObservation<TElement> Capture(string scope, nint window, Rectangle bounds,
         IReadOnlyList<TElement> elements, bool hasScreenshot, DateTimeOffset? observedAt = null,
-        Rectangle? frame = null, double scale = 1, byte[]? signature = null)
+        Rectangle? frame = null, double scale = 1, byte[]? signature = null, string? backend = null)
     {
         if (string.IsNullOrWhiteSpace(scope)) throw new ArgumentException("Observation scope is required.", nameof(scope));
         if (window == nint.Zero) throw new ArgumentException("Window is required.", nameof(window));
@@ -80,7 +83,8 @@ public sealed class ComputerUseObservationStore<TElement>
             {
                 Frame = frame ?? bounds,
                 Scale = scale,
-                Signature = signature
+                Signature = signature,
+                Backend = backend
             };
             _observations[observation.ObservationId] = observation;
             _current[key] = observation.ObservationId;

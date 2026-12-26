@@ -19,19 +19,27 @@ namespace Jarvis.Agent.Windows;
 public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
 {
     internal const int MaxSteps = 50;
+    /// <summary>One run drives the desktop at a time, across sessions; interleaved input from two runs would corrupt both.</summary>
+    private static readonly SemaphoreSlim InputLock = new(1, 1);
     private readonly UiSettingsStore _settings;
     private readonly IAgentTool _requestAccess;
     private readonly IAgentTool _openApplication;
     private readonly IComputerUseOverlay _overlay;
     private readonly IUserInputMonitor _monitor;
     private readonly int _reviewMs;
+    private readonly bool _requireTakeoverMonitor;
     private readonly ComputerUseObservationStore<UiaNode> _observations = new();
+    private readonly FrameLedger _frames = new();
+    private readonly ZoomLedger _zooms = new();
+    private readonly RepeatLedger _repeats = new();
+    private readonly AppNotes _notes;
 
     /// <summary>Raised when the user presses Esc twice while Jarvis is driving the desktop.</summary>
     public event Action<string>? EmergencyStopRequested;
 
     public CodexComputerUseTool(UiSettingsStore settings, IAgentTool requestAccess, IAgentTool openApplication)
-        : this(settings, requestAccess, openApplication, new LayeredComputerUseOverlay(handle => IsDeniedWindow(settings, handle)), new UserInputMonitor()) { }
+        : this(settings, requestAccess, openApplication, new LayeredComputerUseOverlay(handle => IsDeniedWindow(settings, handle)), new UserInputMonitor(),
+            requireTakeoverMonitor: true) { }
 
     private static bool IsDeniedWindow(UiSettingsStore settings, nint handle)
     {
@@ -39,8 +47,12 @@ public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
         catch (ArgumentException) { return false; }
     }
 
+    /// <param name="requireTakeoverMonitor">
+    /// Refuse pointer and keyboard input when the low-level hooks that notice the user taking over (and Esc twice) are not
+    /// running. Tests that inject a monitor without hooks pass false.
+    /// </param>
     internal CodexComputerUseTool(UiSettingsStore settings, IAgentTool requestAccess, IAgentTool openApplication,
-        IComputerUseOverlay overlay, IUserInputMonitor monitor, int reviewMs = 2000)
+        IComputerUseOverlay overlay, IUserInputMonitor monitor, int reviewMs = 2000, bool requireTakeoverMonitor = false)
     {
         _settings = settings;
         _requestAccess = requestAccess;
@@ -48,6 +60,8 @@ public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
         _overlay = overlay;
         _monitor = monitor;
         _reviewMs = reviewMs;
+        _requireTakeoverMonitor = requireTakeoverMonitor;
+        _notes = new AppNotes(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settings.FilePath)) ?? ".", "computer-use-app-notes.json"));
         _monitor.EmergencyStop += OnEmergencyStop;
         DesktopWindows.EnsureProcessDpiAwareness();
         Descriptor = new ToolDescriptor("computer_use.computer_use", "computer_use", "computer", Description, Schema(),
@@ -64,7 +78,7 @@ public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
             var action = Str(arguments, "action") ?? throw new ArgumentException("action is required.");
             return action switch
             {
-                "list_windows" => Reply(new { windows = DesktopWindows.Enumerate().Select(WindowJson).ToArray() }),
+                "list_windows" => Reply(new { windows = DesktopWindows.Enumerate().Where(window => !CaptureMask.IsSecretWindow(window.Handle, window.App)).Select(WindowJson).ToArray() }),
                 "get_window" => Reply(WindowJson(DesktopWindows.Describe(ResolveTarget(arguments).Handle))),
                 "list_apps" => Reply(new { apps = ListApps() }),
                 "list_displays" => Reply(new { displays = Displays().Select(DisplayJson).ToArray() }),
@@ -78,6 +92,7 @@ public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
                 "wait" => await WaitStandaloneAsync(arguments, ct).ConfigureAwait(false),
                 "annotate" => await AnnotateStandaloneAsync(arguments, context, ct).ConfigureAwait(false),
                 "clear_annotations" => ClearAnnotations(context),
+                "app_notes" => AppNotesAction(arguments),
                 "batch" => await RunAsync(arguments, StepsOf(arguments), context, batch: true, ct).ConfigureAwait(false),
                 _ when StepActions.Contains(action) => await RunAsync(arguments, [arguments], context, batch: false, ct).ConfigureAwait(false),
                 _ => ToolReply.Error("Unknown computer_use action.")
@@ -132,8 +147,12 @@ public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
         }
         var handle = ResolveWindowHandle(args);
         var window = DesktopWindows.Describe(handle);
+        if (CaptureMask.IsSecretWindow(handle, window.App)) throw new ArgumentException(SecretRefusal(window.App));
         return new Target("window", handle, handle, window.App, window.ProcessId, 0, window.Bounds);
     }
+
+    private static string SecretRefusal(string app) =>
+        $"{app} is a password manager or credential window. Jarvis never reads or operates it; ask the user to do this step themselves.";
 
     private static nint ResolveWindowHandle(JsonElement args)
     {
@@ -199,12 +218,14 @@ public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
         string? Refusal()
         {
             var settings = _settings.Current;
+            if (CaptureMask.IsSecretApp(app)) return SecretRefusal(app);
             return ComputerUseGrants.RefusalFor(settings, context.SessionId, app, need)
                 ?? ((flags & AccessFlags.ClipboardRead) != 0 ? ComputerUseGrants.ClipboardRefusal(settings, context.SessionId, true) : null)
                 ?? ((flags & AccessFlags.ClipboardWrite) != 0 ? ComputerUseGrants.ClipboardRefusal(settings, context.SessionId, false) : null)
                 ?? ((flags & AccessFlags.SystemKeys) != 0 ? SystemKeyRefusal(settings, context.SessionId) : null);
         }
         if (Refusal() is null) return null;
+        if (CaptureMask.IsSecretApp(app)) return ToolReply.Error(SecretRefusal(app));
         if (ComputerUseAppPolicy.IsDenied(_settings.Current, app)) return ToolReply.Error(ComputerUseAppPolicy.Refusal(app));
         var request = await _requestAccess.ExecuteAsync(WireJson.Element(new
         {
@@ -329,8 +350,9 @@ public sealed partial class CodexComputerUseTool : IAgentTool, IDisposable
         var node = args.GetProperty(name);
         if (node.ValueKind != JsonValueKind.Object) throw new ArgumentException(name + " must be an object.");
         var selector = new UiaSelector(Str(node, "name"), Str(node, "name_contains"), Str(node, "role"), Str(node, "automation_id"),
-            Str(node, "class_name"), Str(node, "value_contains"), Int(node, "index", 0, 0, 200));
-        if (selector.IsEmpty) throw new ArgumentException(name + " needs name, name_contains, role, automation_id, class_name or value_contains.");
+            Str(node, "class_name"), Str(node, "value_contains"), Int(node, "index", 0, 0, 200),
+            Str(node, "query") is { } query && !string.IsNullOrWhiteSpace(query) ? query.Trim() : null, Has(node, "index"));
+        if (selector.IsEmpty) throw new ArgumentException(name + " needs query, name, name_contains, role, automation_id, class_name or value_contains.");
         return selector;
     }
 

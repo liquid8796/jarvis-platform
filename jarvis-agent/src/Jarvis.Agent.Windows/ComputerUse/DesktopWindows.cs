@@ -165,6 +165,36 @@ internal static class DesktopWindows
         return ProcessId(foreground) == ProcessId(target);
     }
 
+    /// <summary>The window with keyboard focus (or the caret) on the thread that owns <paramref name="window"/>; 0 if none.</summary>
+    public static nint FocusedChild(nint window)
+    {
+        if (window == 0) return 0;
+        var info = new CuNative.GuiThreadInfo { Size = Marshal.SizeOf<CuNative.GuiThreadInfo>() };
+        var thread = CuNative.GetWindowThreadProcessId(window, out _);
+        if (thread == 0 || !CuNative.GetGUIThreadInfo(thread, ref info)) return 0;
+        return info.Focus != 0 ? info.Focus : info.Caret;
+    }
+
+    /// <summary>Waits until the thread of <paramref name="window"/> has handled its queue (true), or false if it is hung.</summary>
+    public static bool WaitForIdle(nint window, uint timeoutMs = 2000) =>
+        window != 0 && CuNative.SendMessageTimeout(window, 0x0000, 0, 0, CuNative.SmtoAbortIfHung, timeoutMs, out _) != 0;
+
+    /// <summary>True when the pointer shows the busy or working-in-background cursor (an app is still loading).</summary>
+    public static bool CursorBusy()
+    {
+        var info = new CuNative.CursorInfo { Size = Marshal.SizeOf<CuNative.CursorInfo>() };
+        if (!CuNative.GetCursorInfo(ref info) || info.Cursor == 0) return false;
+        return info.Cursor == CuNative.LoadCursor(0, 32514) || info.Cursor == CuNative.LoadCursor(0, 32650);
+    }
+
+    /// <summary>Display scale at a screen point (1.0 at 96 DPI).</summary>
+    public static double DpiScale(Point at)
+    {
+        var monitor = CuNative.MonitorFromPoint(new CuNative.Point { X = at.X, Y = at.Y }, 2);
+        try { return CuNative.GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96d : 1d; }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return 1d; }
+    }
+
     /// <summary>
     /// Activates a window without relying on the Agent already being foreground. Windows refuses plain
     /// SetForegroundWindow from background processes; thread-input attachment and an injected placeholder-key

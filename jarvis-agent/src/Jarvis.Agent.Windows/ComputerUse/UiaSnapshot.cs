@@ -33,6 +33,10 @@ internal sealed class UiaNode
     public string? Toggle { get; init; }
     public string? Expand { get; init; }
     public UiaCapabilities Can { get; init; }
+    /// <summary>A password field: listed by role and bounds only; its value is never read or returned.</summary>
+    public bool Password { get; init; }
+    /// <summary>The open layer the element sits in ("menu", "dialog" or "popup"); null for the window itself.</summary>
+    public string? Layer { get; set; }
 
     private static readonly HashSet<string> InteractiveRoles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -47,13 +51,15 @@ internal sealed class UiaNode
 
 /// <summary>Search criteria resolved against the live accessibility tree.</summary>
 internal sealed record UiaSelector(string? Name, string? NameContains, string? Role, string? AutomationId, string? ClassName,
-    string? ValueContains, int Index)
+    string? ValueContains, int Index, string? Query = null, bool IndexGiven = false)
 {
-    public bool IsEmpty => Name is null && NameContains is null && Role is null && AutomationId is null && ClassName is null && ValueContains is null;
+    public bool IsEmpty => Name is null && NameContains is null && Role is null && AutomationId is null && ClassName is null &&
+        ValueContains is null && Query is null;
 
     public override string ToString()
     {
         var parts = new List<string>();
+        if (Query is not null) parts.Add("query=\"" + Query + "\"");
         if (Role is not null) parts.Add("role=" + Role);
         if (Name is not null) parts.Add("name=\"" + Name + "\"");
         if (NameContains is not null) parts.Add("name~\"" + NameContains + "\"");
@@ -95,7 +101,7 @@ internal static class UiaSnapshot
         AutomationElement.IsExpandCollapsePatternAvailableProperty, AutomationElement.IsSelectionItemPatternAvailableProperty,
         AutomationElement.IsRangeValuePatternAvailableProperty, AutomationElement.IsScrollPatternAvailableProperty,
         ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, ExpandCollapsePattern.ExpandCollapseStateProperty,
-        SelectionItemPattern.IsSelectedProperty
+        SelectionItemPattern.IsSelectedProperty, AutomationElement.IsPasswordProperty
     ];
 
     private static int _abandonedSubtreeReads;
@@ -115,22 +121,34 @@ internal static class UiaSnapshot
     /// <summary>
     /// Reads accessibility trees. Each root is fetched with one subtree-cached UI Automation call (the provider batches
     /// every element and property), which is several times faster than per-node traversal. A root whose subtree does
-    /// not arrive in time (huge web documents) falls back to a bounded breadth-first walk.
+    /// not arrive in time (huge web documents) falls back to a bounded breadth-first walk. Open layers (menus, dialogs,
+    /// popups) are read before <paramref name="main"/>, so a large window can never crowd out what is on top.
     /// </summary>
-    public static UiaTree Read(IReadOnlyList<nint> roots, int maxNodes, string filter, TimeSpan budget)
+    public static UiaTree Read(IReadOnlyList<nint> roots, int maxNodes, string filter, TimeSpan budget, nint main = 0)
     {
         using var dpi = DpiScope.Enter();
         var timer = Stopwatch.StartNew();
         var walk = new Walk(maxNodes, filter);
-        foreach (var handle in roots)
+        foreach (var handle in roots.OrderBy(handle => handle == main ? 1 : 0))
         {
             var remaining = budget - timer.Elapsed;
             if (remaining <= TimeSpan.Zero || walk.Nodes.Count >= maxNodes) { walk.Truncated = true; break; }
+            var layer = main == 0 || handle == main ? null : LayerOf(handle);
             var cached = SubtreeWithTimeout(handle, remaining < TimeSpan.FromSeconds(3.5) ? remaining : TimeSpan.FromSeconds(3.5));
-            if (cached is not null) walk.Cached(cached);
-            else walk.Live(handle, timer, budget);
+            if (cached is not null) walk.Cached(cached, layer);
+            else walk.Live(handle, timer, budget, layer);
         }
         return new UiaTree(DocumentOrder(walk.Nodes), walk.Truncated, walk.Visited, timer.ElapsedMilliseconds);
+    }
+
+    /// <summary>What kind of open layer a related popup window is: a Win32 menu, a dialog (owned, captioned) or another popup.</summary>
+    internal static string LayerOf(nint handle)
+    {
+        var className = DesktopWindows.ClassName(handle);
+        if (className is "#32768" or "Net UI Tool Window" || className.Contains("Menu", StringComparison.OrdinalIgnoreCase)) return "menu";
+        if (className == "#32770") return "dialog";
+        var style = (long)CuNative.GetWindowLongPtr(handle, CuNative.GwlStyle);
+        return (style & 0x00C00000L) == 0x00C00000L ? "dialog" : "popup";
     }
 
     private static AutomationElement? SubtreeWithTimeout(nint handle, TimeSpan timeout)
@@ -171,7 +189,7 @@ internal static class UiaSnapshot
         public int Visited { get; private set; }
         public bool Truncated { get; set; }
 
-        public void Cached(AutomationElement root)
+        public void Cached(AutomationElement root, string? layer)
         {
             var queue = new Queue<(AutomationElement Element, int Depth, int Parent, string ParentName)>();
             queue.Enqueue((root, 0, -1, ""));
@@ -179,7 +197,7 @@ internal static class UiaSnapshot
             {
                 if (Nodes.Count >= maxNodes) { Truncated = true; return; }
                 var (element, depth, parent, parentName) = queue.Dequeue();
-                if (Visit(element, depth, parent, parentName) is not { } next) continue;
+                if (Visit(element, depth, parent, parentName, layer) is not { } next) continue;
                 AutomationElementCollection children;
                 try { children = element.CachedChildren; }
                 catch (Exception ex) when (IsUiaFailure(ex)) { continue; }
@@ -187,7 +205,7 @@ internal static class UiaSnapshot
             }
         }
 
-        public void Live(nint handle, Stopwatch timer, TimeSpan budget)
+        public void Live(nint handle, Stopwatch timer, TimeSpan budget, string? layer)
         {
             var queue = new Queue<(AutomationElement Element, int Depth, int Parent, string ParentName)>();
             using (CreateRequest().Activate())
@@ -198,7 +216,7 @@ internal static class UiaSnapshot
                 {
                     if (Nodes.Count >= maxNodes || timer.Elapsed > budget) { Truncated = true; return; }
                     var (element, depth, parent, parentName) = queue.Dequeue();
-                    if (Visit(element, depth, parent, parentName) is not { } next) continue;
+                    if (Visit(element, depth, parent, parentName, layer) is not { } next) continue;
                     AutomationElementCollection children;
                     try { children = element.FindAll(TreeScope.Children, Automation.ControlViewCondition); }
                     catch (Exception ex) when (IsUiaFailure(ex)) { continue; }
@@ -208,13 +226,14 @@ internal static class UiaSnapshot
         }
 
         /// <summary>Records one element; returns the parent index and name for its children, or null to skip them.</summary>
-        private (int Parent, string Name)? Visit(AutomationElement element, int depth, int parent, string parentName)
+        private (int Parent, string Name)? Visit(AutomationElement element, int depth, int parent, string parentName, string? layer)
         {
             Visited++;
             UiaNode node;
             try { node = FromCached(element); }
             catch (Exception ex) when (IsUiaFailure(ex)) { return null; }
             if (!_seen.Add((node.Role, node.Name, node.Bounds)) && depth == 0) return null;
+            node.Layer = layer;
             // A Text child that only repeats its parent's label ("Save" inside button "Save") adds tokens, not meaning.
             var redundant = node.Role == "Text" && node.Name.Length > 0 && node.Name == parentName;
             var keep = depth == 0 || (!redundant && Keep(node, filter));
@@ -227,7 +246,8 @@ internal static class UiaSnapshot
                 Nodes.Add(node);
                 childParent = node.Index;
             }
-            if (LeafRoles.Contains(node.Role) || depth >= 48) return null;
+            // Nothing under a password field is read.
+            if (node.Password || LeafRoles.Contains(node.Role) || depth >= 48) return null;
             return (childParent, node.Name.Length > 0 ? node.Name : parentName);
         }
     }
@@ -288,13 +308,15 @@ internal static class UiaSnapshot
         if (Flag(AutomationElement.IsSelectionItemPatternAvailableProperty)) can |= UiaCapabilities.Select;
         if (Flag(AutomationElement.IsScrollPatternAvailableProperty)) can |= UiaCapabilities.Scroll;
         if (Flag(AutomationElement.IsRangeValuePatternAvailableProperty)) can |= UiaCapabilities.Range;
+        var password = Flag(AutomationElement.IsPasswordProperty);
         return new UiaNode
         {
             Element = element,
             Role = info.ControlType?.ProgrammaticName?.Replace("ControlType.", "", StringComparison.Ordinal) ?? "Unknown",
             Name = info.Name ?? "",
             AutomationId = string.IsNullOrEmpty(info.AutomationId) ? null : info.AutomationId,
-            Value = (can & UiaCapabilities.Value) != 0 ? Text(ValuePattern.ValueProperty) : null,
+            Value = (can & UiaCapabilities.Value) != 0 && !password ? Text(ValuePattern.ValueProperty) : null,
+            Password = password,
             Bounds = rect.IsEmpty || double.IsInfinity(rect.Width) ? Rectangle.Empty
                 : Rectangle.FromLTRB((int)Math.Round(rect.Left), (int)Math.Round(rect.Top), (int)Math.Round(rect.Right), (int)Math.Round(rect.Bottom)),
             Enabled = info.IsEnabled,
@@ -312,11 +334,12 @@ internal static class UiaSnapshot
 
     /// <summary>
     /// Finds elements matching a selector. Exact automation IDs, names and class names are evaluated provider-side in
-    /// one call; substring selectors filter a cached tree read.
+    /// one call (then ranked by <c>query</c> when one is given); other selectors filter a cached tree read. Matches in
+    /// open layers (menus, dialogs, popups) come first: they are on top of <paramref name="main"/>.
     /// </summary>
-    public static IReadOnlyList<UiaNode> Find(IReadOnlyList<nint> roots, UiaSelector selector, int max, TimeSpan budget)
+    public static IReadOnlyList<UiaNode> Find(IReadOnlyList<nint> roots, UiaSelector selector, int max, TimeSpan budget, nint main = 0)
     {
-        if (selector.IsEmpty) throw new ArgumentException("target needs at least one of name, name_contains, role, automation_id, class_name, value_contains.");
+        if (selector.IsEmpty) throw new ArgumentException("target needs at least one of name, name_contains, role, automation_id, class_name, value_contains, query.");
         using var dpi = DpiScope.Enter();
         var matches = new List<UiaNode>();
         if (selector.AutomationId is not null || selector.Name is not null || selector.ClassName is not null)
@@ -328,8 +351,9 @@ internal static class UiaSnapshot
             var condition = new AndCondition([.. conditions]);
             using (CreateRequest().Activate())
             {
-                foreach (var handle in roots)
+                foreach (var handle in roots.OrderBy(handle => handle == main ? 1 : 0))
                 {
+                    var layer = main == 0 || handle == main ? null : LayerOf(handle);
                     try
                     {
                         var root = AutomationElement.FromHandle(handle);
@@ -338,6 +362,8 @@ internal static class UiaSnapshot
                             try
                             {
                                 var node = FromCached(element);
+                                node.Layer = layer;
+                                // The class name was matched provider-side; tree nodes do not carry it.
                                 if (Matches(node, selector with { ClassName = null })) matches.Add(node);
                             }
                             catch (Exception ex) when (IsUiaFailure(ex)) { }
@@ -346,15 +372,25 @@ internal static class UiaSnapshot
                     catch (Exception ex) when (IsUiaFailure(ex)) { }
                 }
             }
+            // The exact criteria already hold; the description only orders them (and picks "second", "last").
+            if (selector.Query is not null && TargetQuery.Rank(selector.Query, matches) is { Count: > 0 } ranked) return ranked.Take(max).ToArray();
+        }
+        else if (selector.Query is not null)
+        {
+            // Ranked by how well each element answers the description; the ranking already prefers on-screen, enabled
+            // elements in open layers.
+            var tree = Read(roots, 5000, "all", budget, main);
+            return TargetQuery.Rank(selector.Query, tree.Nodes.Where(node => Matches(node, selector))).Take(max).ToArray();
         }
         else
         {
-            var tree = Read(roots, 5000, "all", budget);
+            var tree = Read(roots, 5000, "all", budget, main);
             matches.AddRange(tree.Nodes.Where(node => Matches(node, selector)));
         }
         return matches
             .OrderBy(node => node.Offscreen || node.Bounds.IsEmpty ? 1 : 0)
             .ThenBy(node => node.Enabled ? 0 : 1)
+            .ThenBy(node => node.Layer is null ? 1 : 0)
             .Take(max)
             .ToArray();
     }
@@ -416,6 +452,7 @@ internal static class UiaSnapshot
             if (node.AutomationId is { Length: <= 48 } id && !LooksGenerated(id)) line.Append(" id=").Append(id);
             if (toImage(node.Bounds) is { } box) line.Append(" @").Append(box.X).Append(',').Append(box.Y).Append(',').Append(box.Width).Append(',').Append(box.Height);
             if (node.Focused) line.Append(" focused");
+            if (node.Password) line.Append(" password");
             if (!node.Enabled) line.Append(" disabled");
             if (node.Selected) line.Append(" selected");
             if (node.Toggle is { } toggle) line.Append(toggle switch { "on" => " checked", "off" => " unchecked", _ => " mixed" });
@@ -423,6 +460,8 @@ internal static class UiaSnapshot
             if (node.Offscreen) line.Append(" offscreen");
             var verbs = Verbs(node);
             if (verbs.Length > 0) line.Append(" can=").Append(verbs);
+            // Open menus, dialogs and popups are listed first; a same-named control behind them may be covered.
+            if (node.Layer is not null && node.Parent < 0) line.Append(" (open ").Append(node.Layer).Append(", on top)");
             if (builder.Length + line.Length + 1 > maxChars)
             {
                 builder.Append("… (").Append(nodes.Count - node.Index).Append(" more elements; raise max_text_chars or use find)");
@@ -464,7 +503,9 @@ internal static class UiaSnapshot
         selected = node.Selected,
         toggle = node.Toggle,
         expand = node.Expand,
-        interactive = node.Interactive
+        interactive = node.Interactive,
+        password = node.Password ? true : (bool?)null,
+        layer = node.Layer
     };
 
     public static string? ReadSelectedText(UiaNode? focused, AutomationElement root, int limit)
@@ -529,6 +570,33 @@ internal static class UiaSnapshot
             }
         }
         catch (Exception ex) when (IsUiaFailure(ex)) { return null; }
+    }
+
+    /// <summary>
+    /// The control a click on <paramref name="node"/> actually operates: the node itself when it is interactive, otherwise
+    /// its nearest interactive ancestor within a few levels (a hit test returns the label text inside a button or link).
+    /// </summary>
+    public static UiaNode ActingControl(UiaNode node, int levels = 4)
+    {
+        if (node.Interactive) return node;
+        using var dpi = DpiScope.Enter();
+        try
+        {
+            using (CreateRequest().Activate())
+            {
+                var element = node.Element;
+                for (var i = 0; i < levels; i++)
+                {
+                    element = TreeWalker.ControlViewWalker.GetParent(element, CacheRequest.Current);
+                    if (element is null || element == AutomationElement.RootElement) break;
+                    var parent = FromCached(element);
+                    if (parent.Role == "Window") break;
+                    if (parent.Interactive) return parent;
+                }
+            }
+        }
+        catch (Exception ex) when (IsUiaFailure(ex)) { }
+        return node;
     }
 
     public static string Clip(string value, int limit) => value.Length <= limit ? value : value[..limit] + "…";

@@ -46,6 +46,32 @@ internal static class CuNative
     [StructLayout(LayoutKind.Sequential)] public struct Size { public int Cx, Cy; }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public Rect CaretRect;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CursorInfo
+    {
+        public int Size;
+        public uint Flags;
+        public nint Cursor;
+        public Point Position;
+    }
+
+    [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")] public static extern nint LoadCursor(nint instance, nint name);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern nint SendMessageTimeout(nint hwnd, uint message, nint wParam, nint lParam, uint flags, uint timeoutMs, out nint result);
+    public const uint SmtoAbortIfHung = 0x0002;
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Msg
     {
         public nint Hwnd;

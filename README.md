@@ -1,8 +1,12 @@
-# Jarvis Control - 1.0.123
+# Jarvis Control - 1.0.124
 
 **Current OCI production connection:** See [OCI deployment runbook](docs/DEPLOYMENT-OCI.md#current-production-vm-connection) for the verified `jarvis01` address (`150.230.158.192`), Windows SSH key location, pinned host-key fingerprint, strict SSH command, and existing system-service deployment workflow. Keep private keys, passwords, and server configuration outside Git.
 
 **Dùng nhiều PC trong ChatGPT.** Enroll từng PC trong cùng tài khoản Jarvis rồi kết nối từng Agent bằng đúng Device ID và token của máy đó. Kết nối lại OAuth trong ChatGPT và chọn **All my enabled devices (current and future)**. Trong hai chat riêng, bạn có thể yêu cầu “Dùng máy Liquid” và “Dùng máy Chubb”. Xem [hướng dẫn chọn thiết bị](docs/OAUTH-MCP.md#choosing-a-computer-in-chatgpt).
+
+## Computer Use: lessons from the open-source Skydive alternatives (1.0.124)
+
+`computer_use` now carries the best ideas of freefall, opensky, deskdive and divemakeup. Before each coordinate step Jarvis checks that the element under the point still looks like the screenshot, and stops with a current screenshot when a dropdown, dialog or re-layout took its place. Typing is paced so Windows 11 Notepad receives every character (0/3 exact before, 3/3 after) and is read back. `effect` waits for the app to react before saying whether anything changed, and the same no-effect input is not sent a third time. Targets can be named in words (`query`: "second Save button", "ô tìm kiếm"), ambiguous selectors are refused, coordinates may use a 0..1000 grid or a zoom image, unchanged screenshots are left out, and `app_notes` keeps short per-app tips for later runs. Reviews read the dialog, prices and the app in front; password managers are never shown or driven; input fails closed without the takeover monitor. See [the lessons table](docs/COMPUTER-USE.md#lessons-from-the-open-source-skydive-alternatives-10124). Agent-only change; the MCP server forwards the new schema unchanged.
 
 ## Computer Use V3: fast, collaborative desktop control (1.0.123)
 
